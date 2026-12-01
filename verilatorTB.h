@@ -25,7 +25,7 @@ void setup(TB *tb, TV *tfp, int argc, char** argv, const char* waveName){
     Verilated::commandArgs(argc, argv);
     Verilated::traceEverOn(true);
     tb->trace(tfp,99);
-    tfp->open(waveName);
+    if(!*Verilated::commandArgsPlusMatch("notrace")) tfp->open(waveName);
 }
 
 void check(const char *name, int actual, int expected, int time);

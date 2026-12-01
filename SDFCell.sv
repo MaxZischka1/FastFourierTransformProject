@@ -3,7 +3,7 @@ This SDFCell is at the final stage making N=2 so all exponential values are 1 me
 not make sense to dedicate an entire BFU to those operations.
 */
 
-module SDFCell#(parameter size = 8)(
+module SDFCell#(parameter size = 8, logN = 4, xilinx = 0)(
     input logic signed [15:0] dataInRE,
     input logic signed [15:0] dataInIM,
     input logic clk,
@@ -91,8 +91,14 @@ module SDFCell#(parameter size = 8)(
         DelayLine #(.depth(2), .size(1))validToOut(.dataIn(muxValidSel), .valid(valid), .dataOut(mux2Sel), .reset(reset), .validOut(), .clk(clk), .en(1'b1));
         DelayLine #(.depth(2), .size(16))del2REOut(.dataIn(dataAddOutRE), .valid(fHalfValid), .dataOut(dataAddOutREp2), .reset(reset), .validOut(adderValidOut), .clk(clk), .en(1'b1));
         DelayLine #(.depth(2), .size(16))del2IMOut(.dataIn(dataAddOutIM), .valid(fHalfValid), .dataOut(dataAddOutIMp2), .reset(reset), .validOut(), .clk(clk), .en(1'b1));
-        SBM16 #(.logN(4),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
+        if (xilinx) begin : gen_DSP48
+        DSP48Mult #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
         .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
+        end
+        else begin : gen_SBM16
+        SBM16 #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
+        .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
+        end
     end
     
     MUX2 #(.size(16))muxOutRE(.sel(mux2Sel), .m1(dataAddOutREp2), .m2(BFUOutRE), .muxOut(dataOutRE)); //MUXs decide if you should skip adder or not

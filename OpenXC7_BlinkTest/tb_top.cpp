@@ -1,4 +1,3 @@
-
 #include "Vtop.h"
 #include <cstdio>
 

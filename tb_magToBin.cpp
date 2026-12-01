@@ -9,7 +9,7 @@
 
 bool tb_called = false;
 
-const int latency = 2;
+const int latency = 4;
 const int resetCycles = 2;
 const int gapAt = 6;
 const int gapCycles = 3;
@@ -68,12 +68,8 @@ class MTBTxOut{
 };
 
 uint8_t model(MTBTxIn *in){
-    uint16_t re = (in->FFTOutRE & 0x8000) ? (uint16_t)(~in->FFTOutRE + 1) : in->FFTOutRE;
-    uint16_t im = (in->FFTOutIM & 0x8000) ? (uint16_t)(~in->FFTOutIM + 1) : in->FFTOutIM;
-    uint16_t mx = (re > im) ? re : im;
-    uint16_t mn = (re > im) ? im : re;
-    uint16_t mag = (uint16_t)(mx + (mn >> 1));
-    return (mag & 0xE000) ? 0xFF : (uint8_t)(mag >> 5);
+    double mag = std::hypot((int16_t)in->FFTOutRE, (int16_t)in->FFTOutIM);
+    return mag >= 2048 ? 0xFF : (uint8_t)((int)mag >> 4);
 }
 
 std::deque<MTBTxIn*> TxMTBGen(){

@@ -1,6 +1,7 @@
 //claude assisted TopLevel testbench has a flow similar to RTL from SPI->R2DIF->MagnitudeDiff->LedDriver
 #include <algorithm>
 #include <bitset>
+#include <cmath>
 #include <deque>
 #include <fstream>
 #include <iostream>
@@ -15,7 +16,7 @@ bool tb_called = false;
 int sclkPeriod = 187;
 int framePeriods = 16;   //sclk periods adcSpi spends on one sample
 int framePulses = 15;    //sclk pulses in those periods, the arm period holds sclk low
-int frameSize = 16;      //samples in one FFT frame
+int frameSize = FFTN;    //samples in one FFT frame
 int main_cycles = 0;
 
 std::vector<int> samples = {
@@ -58,7 +59,8 @@ int spiToVal(std::vector<int> pulses){  //one SPI frame, one bit per sclk pulse
 std::vector<int16_t> wRe, wIm;
 
 void loadTwiddles(){
-    std::ifstream reHex("twiddleRE.hex"), imHex("twiddleIM.hex");
+    std::string suffix = FFTN == 16 ? "" : std::to_string(FFTN);
+    std::ifstream reHex("twiddleRE" + suffix + ".hex"), imHex("twiddleIM" + suffix + ".hex");
     uint32_t re, im;
     while(reHex >> std::hex >> re && imHex >> std::hex >> im){
         wRe.push_back((int16_t)re);
@@ -104,12 +106,8 @@ void ValToOutput(std::vector<int> vals, std::vector<int16_t> &re, std::vector<in
 }
 
 uint8_t OutputToBin(int16_t re, int16_t im){
-    uint16_t a = (re < 0) ? (uint16_t)-re : (uint16_t)re;
-    uint16_t b = (im < 0) ? (uint16_t)-im : (uint16_t)im;
-    uint16_t mx = (a > b) ? a : b;
-    uint16_t mn = (a > b) ? b : a;
-    uint16_t mag = (uint16_t)(mx + (mn >> 1));
-    return (mag & 0xE000) ? 0xFF : (uint8_t)(mag >> 5);
+    double mag = std::hypot(re, im);
+    return mag >= 2048 ? 0xFF : (uint8_t)((int)mag >> 4);
 }
 
 int magToLevel(uint8_t mag){
@@ -117,8 +115,6 @@ int magToLevel(uint8_t mag){
     while(mag >> level) level++;
     return level;
 }
-
-std::vector<int> bitRevIndex = {8, 4, 12, 2, 10, 6, 14, 1}; //ledDriver writes bit reversed, so columns 1 to 8 read bins 1 to 8
 
 int decayFrames = 2;
 std::vector<int> held(8, 0);
@@ -130,9 +126,13 @@ std::vector<uint8_t> frameRows(std::vector<int> vals){
     bool decay = framesShown % decayFrames == decayFrames - 1;
     framesShown++;
     std::vector<uint8_t> rows;
-    for(size_t c = 0; c < bitRevIndex.size(); c++){
-        int slot = bitRevIndex[c];
-        int level = magToLevel(OutputToBin(re[slot], im[slot]));
+    for(size_t c = 0; c < held.size(); c++){
+        int level = 0;
+        for(int bin = c*FFTN/16 + 1; bin <= (int)(c+1)*FFTN/16; bin++){
+            int slot = 0;
+            for(int b = 1; b < FFTN; b <<= 1) slot = (slot << 1) | ((bin & b) != 0);
+            level = std::max(level, magToLevel(OutputToBin(re[slot], im[slot])));
+        }
         int decayed = held[c] - (decay && held[c] > 0);
         held[c] = std::max(level, decayed);
         rows.push_back((uint8_t)(0xFF >> (8 - held[c])));
@@ -221,7 +221,7 @@ class TopScb{
                 rows = frameRows(vals);
                 vals.clear();
                 frames_fed++;
-                checkAt = tx->tick + refreshCycles;   //the FFT and one whole refresh both finish inside this
+                checkAt = tx->tick + 4*FFTN + refreshCycles;   //the FFT and one whole refresh both finish inside this
                 std::cout << "Frame " << frames_fed << " fed, display must hold these rows from tick " << checkAt << std::endl;
                 printRows("  TB rows: ", rows);
             }
@@ -317,6 +317,14 @@ int main(int argc, char** argv){
     Vtop *tb = new Vtop;
     VerilatedVcdC *tfp = new VerilatedVcdC;
     setup(tb, tfp, argc, argv, "waveform_top.vcd");
+    if(FFTN != 16){
+        samples.clear();
+        for(std::vector<int> tones : {std::vector<int>{128, 300}, std::vector<int>{50, 480}}){
+            for(int n = 0; n < FFTN; n++){
+                samples.push_back(0x800 + (int)std::lround(900*std::sin(2*M_PI*tones[0]*n/FFTN) + 500*std::sin(2*M_PI*tones[1]*n/FFTN)));
+            }
+        }
+    }
     if((int)samples.size() % frameSize != 0)
         std::cout << "samples don't fill whole FFT frames *ERROR*" << std::endl;
     TopTxIn *tx;

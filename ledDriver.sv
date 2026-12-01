@@ -1,5 +1,5 @@
 //Scans the 8 displayed FFT bins onto the 8x8 LED matrix as bar heights with fast attack and slow decay.
-module ledDriver #(parameter readDivCount = 16384, parameter decayFrames = 32)(
+module ledDriver #(parameter readDivCount = 16384, parameter decayFrames = 32, parameter N = 16)(
     input logic clk,
     input logic reset,
     input logic [7:0] magIn,
@@ -8,13 +8,18 @@ module ledDriver #(parameter readDivCount = 16384, parameter decayFrames = 32)(
     output logic [7:0] rowOut
 );
 
-logic [3:0] writeCounter;
+logic [$clog2(N)-1:0] writeCounter;
 logic [$clog2(decayFrames+1)-1:0] frameCounter;
 logic decayNow;
 assign decayNow = frameCounter == $bits(frameCounter)'(decayFrames - 1);
 
-logic [3:0] bin;
-assign bin = {writeCounter[0], writeCounter[1], writeCounter[2], writeCounter[3]};
+logic [$clog2(N)-1:0] bin;
+always_comb for(int i = 0; i < $clog2(N); i++) bin[i] = writeCounter[$clog2(N)-1-i];
+
+logic [2:0] band;
+assign band = 3'((bin - 1'b1) >> ($clog2(N) - 4));
+
+logic [7:0] touched;
 
 logic [3:0] level;
 always_comb begin
@@ -33,18 +38,23 @@ end
 
 logic [3:0] held [8];
 logic [3:0] decayed;
-assign decayed = held[3'(bin - 1'b1)] - 4'(decayNow && held[3'(bin - 1'b1)] != 4'd0);
+assign decayed = held[band] - 4'(decayNow && !touched[band] && held[band] != 4'd0);
 
 always_ff @(posedge clk) begin
     if(!reset) begin
         writeCounter <= '0;
         frameCounter <= '0;
+        touched <= '0;
         for(int i = 0; i < 8; i++) held[i] <= '0;
     end
     else if(validI) begin
         writeCounter <= writeCounter + 1'b1;
-        if(writeCounter == 4'd15) frameCounter <= decayNow ? '0 : frameCounter + 1'b1;
-        if(bin != 4'd0 && bin <= 4'd8) held[3'(bin - 1'b1)] <= (level > decayed) ? level : decayed; //bin 0 is the DC offset and bins 9 to 15 mirror 7 to 1, neither is shown
+        if(writeCounter == $bits(writeCounter)'(N - 1)) begin
+            frameCounter <= decayNow ? '0 : frameCounter + 1'b1;
+            touched <= '0;
+        end
+        else if(bin != '0 && bin <= $bits(bin)'(N/2)) touched[band] <= 1'b1;
+        if(bin != '0 && bin <= $bits(bin)'(N/2)) held[band] <= (level > decayed) ? level : decayed; //bin 0 is the DC offset and bins 9 to 15 mirror 7 to 1, neither is shown
     end
 end
 

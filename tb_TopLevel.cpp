@@ -9,9 +9,8 @@
 #include <verilated_vcd_c.h>
 #include <VTopLevel.h>
 
-std::vector<int> reset = {0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
-std::vector<int> valid = {0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-uint16_t main_cycles = 50;
+std::vector<int> reset, valid;
+int main_cycles = 9 + 2*FFTN + 40;
 bool tb_called = false;
 
 
@@ -31,8 +30,8 @@ class TxOutTL{
 
 std::ifstream inRealHex("inputsRE.hex");
 std::ifstream inImagHex("inputsIM.hex");
-std::ifstream wRealHex("twiddleRE.hex");
-std::ifstream wImagHex("twiddleIM.hex");
+std::ifstream wRealHex(FFTN == 16 ? std::string("twiddleRE.hex") : "twiddleRE" + std::to_string(FFTN) + ".hex");
+std::ifstream wImagHex(FFTN == 16 ? std::string("twiddleIM.hex") : "twiddleIM" + std::to_string(FFTN) + ".hex");
 std::vector<int16_t> inRe, inIm, wRe, wIm;
 uint32_t reI,imI,reW,imW;
 
@@ -40,6 +39,15 @@ void formatIns(){
     while (inRealHex >> std::hex >> reI && inImagHex >> std::hex >> imI) {
     inRe.push_back((int16_t)(reI));
     inIm.push_back((int16_t)imI);
+    }
+    if(FFTN != 16 && inRe.size() != FFTN){
+        std::mt19937 rng(1);
+        inRe.clear();
+        inIm.clear();
+        for(int i = 0; i < FFTN; i++){
+            inRe.push_back((int16_t)(rng() % 32768) - 16384);
+            inIm.push_back((int16_t)(rng() % 32768) - 16384);
+        }
     }
 while (wRealHex >> std::hex >> reW && wImagHex >> std::hex >> imW) {
     wRe.push_back((int16_t)reW);
@@ -85,11 +93,11 @@ class TLScb{
             int dataMultOutREInt, dataMultOutIMInt;
             int16_t dataMultOutRE, dataMultOutIM;
             int index;
-            for(int i = 16; i >= 2; i /= 2){ //make this not hard stuck
+            for(int i = FFTN; i >= 2; i /= 2){ //make this not hard stuck
                 int half = i/2;
-                for(int k = 0; k < 16; k += i){
+                for(int k = 0; k < FFTN; k += i){
                     for(int j = 0; j<half; j++){
-                        index = j*(16/i);
+                        index = j*(FFTN/i);
                         dataAddOutREInt = (inRe[k+j] + inRe[k+j+half]);
                         dataAddOutIMInt = inIm[k+j] + inIm[k+j+half];
                         dataAddOutRE = (int16_t)(dataAddOutREInt>>1);
@@ -127,7 +135,7 @@ class TLScb{
                     }
                 }
             }
-            for (int n = 0; n < 16; n++) {
+            for (int n = 0; n < FFTN; n++) {
                 dataOutQRE.push_back(inRe[n]);
                 dataOutQIM.push_back(inIm[n]);
             }
@@ -245,6 +253,10 @@ int main(int argc, char** argv){
     VTopLevel *tb = new VTopLevel;
     VerilatedVcdC *tfp = new VerilatedVcdC;
     setup(tb, tfp, argc, argv, "waveform_TopLevel.vcd");
+    for(int i = 0; i < main_cycles; i++){
+        reset.push_back(i >= 9);
+        valid.push_back(i >= 9 && i < 9 + FFTN);
+    }
     if(main_cycles != valid.size() || main_cycles != reset.size()) 
         std::cout << "inputs don't match time *ERROR*" << std::endl;
     TxInTL *tx;
@@ -266,6 +278,10 @@ int main(int argc, char** argv){
         tick(tb,tfp);
         monIn->monitor();
         monOut->monitor();
+    }
+    if(!scb->dataOutQRE.empty()){
+        std::cout << scb->dataOutQRE.size() << " FFT outputs never arrived *ERROR*" << std::endl;
+        error_count++;
     }
     delete monIn;
     delete monOut;

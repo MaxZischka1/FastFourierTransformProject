@@ -1,4 +1,4 @@
-module top #(parameter readDivCount = 16384, parameter decayFrames = 32)(
+module top #(parameter readDivCount = 16384, parameter decayFrames = 32, parameter N = 16, parameter xilinx = 0)(
 `ifdef VERILATOR
     input logic clk,
 `endif
@@ -35,7 +35,7 @@ adcSpi spi(.startTrans(startSync[1]), .dataIn(adcData), .resetN(rstN), .clk(clk)
 logic [11:0] fifoOut;
 logic fifoValid;
 
-fifo #(.width(12), .depth(16)) sampleFifo(.clock(clk), .clr(!rstN), .write(sampleValid),
+fifo #(.width(12), .depth(N)) sampleFifo(.clock(clk), .clr(!rstN), .write(sampleValid),
     .dataIn(sample), .dataOut(fifoOut), .valid(fifoValid));
 
 // logic [3:0] winIdx;
@@ -84,7 +84,7 @@ fifo #(.width(12), .depth(16)) sampleFifo(.clock(clk), .clr(!rstN), .write(sampl
 logic signed [15:0] fftOutRE, fftOutIM;
 logic fftValid;
 
-TopLevel fft(.dataInRE({{4{~fifoOut[11]}}, ~fifoOut[11], fifoOut[10:0]}), .dataInIM(16'sd0), .clk(clk),
+TopLevel #(.N(N), .xilinx(xilinx)) fft(.dataInRE({{4{~fifoOut[11]}}, ~fifoOut[11], fifoOut[10:0]}), .dataInIM(16'sd0), .clk(clk),
     .valid(fifoValid), .reset(rstN), .dataOutRE(fftOutRE), .dataOutIM(fftOutIM), .validOut(fftValid));
 
 logic [7:0] mag;
@@ -93,7 +93,7 @@ logic magValid;
 magToBin mag2bin(.FFTOutRE(fftOutRE), .FFTOutIM(fftOutIM), .validI(fftValid), .clk(clk),
     .reset(rstN), .MagOut(mag), .validO(magValid));
 
-ledDriver #(.readDivCount(readDivCount), .decayFrames(decayFrames)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
+ledDriver #(.readDivCount(readDivCount), .decayFrames(decayFrames), .N(N)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
     .colOut(colOut), .rowOut(rowOut));
 
 endmodule

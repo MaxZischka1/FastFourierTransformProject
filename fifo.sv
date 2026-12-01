@@ -34,7 +34,7 @@ always_ff @(posedge clock) begin
     end
     else if(full) begin
         bursting <= 1'b1;
-        burstCount <= depth;
+        burstCount <= $bits(burstCount)'(depth);
     end
 end
 
