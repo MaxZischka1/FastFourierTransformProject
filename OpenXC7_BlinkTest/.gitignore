@@ -1,0 +1,6 @@
+obj_dir_*
+chipdb/
+top.json
+top.fasm
+top.frames
+top.bit
