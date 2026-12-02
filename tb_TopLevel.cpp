@@ -10,7 +10,8 @@
 #include <VTopLevel.h>
 
 std::vector<int> reset, valid;
-int main_cycles = 9 + 2*FFTN + 40;
+int resetCycles = 9;
+int main_cycles = resetCycles + 2*FFTN + 40;
 bool tb_called = false;
 
 
@@ -30,8 +31,9 @@ class TxOutTL{
 
 std::ifstream inRealHex("inputsRE.hex");
 std::ifstream inImagHex("inputsIM.hex");
-std::ifstream wRealHex(FFTN == 16 ? std::string("twiddleRE.hex") : "twiddleRE" + std::to_string(FFTN) + ".hex");
-std::ifstream wImagHex(FFTN == 16 ? std::string("twiddleIM.hex") : "twiddleIM" + std::to_string(FFTN) + ".hex");
+std::string romSize = FFTN == 16 ? "" : std::to_string(FFTN);
+std::ifstream wRealHex("twiddleRE" + romSize + ".hex");
+std::ifstream wImagHex("twiddleIM" + romSize + ".hex");
 std::vector<int16_t> inRe, inIm, wRe, wIm;
 uint32_t reI,imI,reW,imW;
 
@@ -254,11 +256,9 @@ int main(int argc, char** argv){
     VerilatedVcdC *tfp = new VerilatedVcdC;
     setup(tb, tfp, argc, argv, "waveform_TopLevel.vcd");
     for(int i = 0; i < main_cycles; i++){
-        reset.push_back(i >= 9);
-        valid.push_back(i >= 9 && i < 9 + FFTN);
+        reset.push_back(i >= resetCycles);
+        valid.push_back(i >= resetCycles && i < resetCycles + FFTN);
     }
-    if(main_cycles != valid.size() || main_cycles != reset.size()) 
-        std::cout << "inputs don't match time *ERROR*" << std::endl;
     TxInTL *tx;
     formatIns();
     std::deque<TxInTL*> in = TxTLGen();

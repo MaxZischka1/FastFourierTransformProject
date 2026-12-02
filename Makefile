@@ -14,6 +14,10 @@ $(SB_MAC16_SIM):
 	mkdir -p obj_dir_cells
 	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME; do echo "/* verilator lint_off $$w */"; done; awk '/^module SB_MAC16/,/^endmodule/' $(shell yosys-config --datdir)/ice40/cells_sim.v; } > $(SB_MAC16_SIM)
 
+$(DSP48E1_SIM):
+	mkdir -p obj_dir_cells
+	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME GENUNNAMED UNUSEDPARAM PROCASSINIT COMBDLY LATCH CASEINCOMPLETE BLKSEQ MULTIDRIVEN UNOPTFLAT WIDTH ASCRANGE SELRANGE; do echo "/* verilator lint_off $$w */"; done; awk '/^module DSP48E1/,/^endmodule/' $(shell yosys-config --datdir)/xilinx/cells_sim.v; } > $(DSP48E1_SIM)
+
 .PHONY: lint_adcSpi
 lint_adcSpi: adcSpi.sv
 	verilator --lint-only -Wall -Wno-EOFNEWLINE -Wno-DECLFILENAME -sv adcSpi.sv --top-module adcSpi
@@ -26,6 +30,7 @@ clean:
 	rm -rf waveform_TopLevel.vcd
 	rm -rf ./obj_dir_SBM16 ./obj_dir_cells waveform_SBM16.vcd
 	rm -rf ./obj_dir_DSP48Mult waveform_DSP48Mult.vcd
+	rm -rf ./obj_dir_formal
 	rm -rf ./obj_dir_TopLevelArty ./obj_dir_topArty waveform_TopLevelArty.vcd
 	rm -rf ./obj_dir_SDFCell waveform_SDFCell.vcd
 	rm -rf ./obj_dir_top waveform_top.vcd
@@ -87,7 +92,7 @@ waveform_SDFCell.vcd: ./obj_dir_SDFCell/VSDFCell
 ./obj_dir_SDFCell/VSDFCell: .stamp.verilate_SDFCell
 	@make -C obj_dir_SDFCell -f VSDFCell.mk VSDFCell
 
-.stamp.verilate_SDFCell: $(SRCS) tb_SDFCell.cpp $(SB_MAC16_SIM)
+.stamp.verilate_SDFCell: $(SRCS) tb_SDFCell.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
 	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module SDFCell --exe tb_SDFCell.cpp verilatorTB.cpp --Mdir obj_dir_SDFCell -CFLAGS "-DVERILATOR -std=c++17"
 	@touch .stamp.verilate_SDFCell
 
@@ -104,7 +109,7 @@ waveform_TopLevel.vcd: ./obj_dir_TopLevel/VTopLevel
 ./obj_dir_TopLevel/VTopLevel: .stamp.verilate_TopLevel
 	@make -C obj_dir_TopLevel -f VTopLevel.mk VTopLevel
 
-.stamp.verilate_TopLevel: $(SRCS) tb_TopLevel.cpp $(SB_MAC16_SIM)
+.stamp.verilate_TopLevel: $(SRCS) tb_TopLevel.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
 	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module TopLevel --exe tb_TopLevel.cpp verilatorTB.cpp --Mdir obj_dir_TopLevel -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
 	@touch .stamp.verilate_TopLevel
 
@@ -148,7 +153,7 @@ waveform_LEDDr.vcd: ./obj_dir_LEDDr/VledDriver
 	@make -C obj_dir_LEDDr -f VledDriver.mk VledDriver
 
 .stamp.verilate_LEDDr: ledDriver.sv tb_ledDriver.cpp
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc ledDriver.sv -GreadDivCount=8 -GdecayFrames=1 --top-module ledDriver --exe tb_ledDriver.cpp verilatorTB.cpp --Mdir obj_dir_LEDDr -CFLAGS "-DVERILATOR -std=c++17"
+	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc ledDriver.sv -GreadDivCount=8 --top-module ledDriver --exe tb_ledDriver.cpp verilatorTB.cpp --Mdir obj_dir_LEDDr -CFLAGS "-DVERILATOR -std=c++17"
 	@touch .stamp.verilate_LEDDr
 
 .PHONY: lint_LEDDr
@@ -181,8 +186,8 @@ waveform_top.vcd: ./obj_dir_top/Vtop
 ./obj_dir_top/Vtop: .stamp.verilate_top
 	@make -C obj_dir_top -f Vtop.mk Vtop
 
-.stamp.verilate_top: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayFrames=2 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_top -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
+.stamp.verilate_top: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
+	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_top -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
 	@touch .stamp.verilate_top
 
 .stamp.verilate_adcSpi: adcSpi.sv tb_adcSpi.cpp
@@ -213,10 +218,6 @@ program: top.bin
 .PHONY: lint_top
 lint_top: $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM)
 	verilator --lint-only $(WARN_FLAGS) -Wno-DECLFILENAME -Wno-CASEINCOMPLETE -sv $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module top
-
-$(DSP48E1_SIM):
-	mkdir -p obj_dir_cells
-	{ echo "/* verilator lint_off WIDTHEXPAND */"; for w in WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME GENUNNAMED UNUSEDPARAM PROCASSINIT COMBDLY LATCH CASEINCOMPLETE BLKSEQ MULTIDRIVEN UNOPTFLAT WIDTH ASCRANGE SELRANGE; do echo "/* verilator lint_off $$w */"; done; awk '/^module DSP48E1/,/^endmodule/' $(shell yosys-config --datdir)/xilinx/cells_sim.v; } > $(DSP48E1_SIM)
 
 waves_DSP48Mult: waveform_DSP48Mult.vcd
 	@echo
@@ -254,5 +255,12 @@ sim_topArty: ./obj_dir_topArty/Vtop twiddleRE1024.hex
 	@./obj_dir_topArty/Vtop +notrace
 
 ./obj_dir_topArty/Vtop: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayFrames=2 $(ARTY_FLAGS) --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
+	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 $(ARTY_FLAGS) --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
 	@make -C obj_dir_topArty -f Vtop.mk Vtop
+
+.PHONY: formal_magToBin
+formal_magToBin: magToBin.sv formal_magToBin.sv
+	mkdir -p obj_dir_formal
+	yosys -q -p "read_verilog -sv -formal magToBin.sv formal_magToBin.sv; prep -top formal_magToBin; flatten; cutpoint w:dut.magSq; connect -set magSqTap dut.magSq; chformal -lower; async2sync; dffunmap; write_smt2 -wires obj_dir_formal/magToBin.smt2" 2>/dev/null
+	yosys-smtbmc -s z3 -t 4 --dump-vcd obj_dir_formal/cex_magToBin.vcd obj_dir_formal/magToBin.smt2
+	yosys-smtbmc -s z3 -i -t 4 obj_dir_formal/magToBin.smt2

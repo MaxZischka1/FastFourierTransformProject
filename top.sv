@@ -1,4 +1,4 @@
-module top #(parameter readDivCount = 16384, parameter decayFrames = 32, parameter N = 16, parameter xilinx = 0)(
+module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx = 0)(
 `ifdef VERILATOR
     input logic clk,
 `endif
@@ -93,7 +93,7 @@ logic magValid;
 magToBin mag2bin(.FFTOutRE(fftOutRE), .FFTOutIM(fftOutIM), .validI(fftValid), .clk(clk),
     .reset(rstN), .MagOut(mag), .validO(magValid));
 
-ledDriver #(.readDivCount(readDivCount), .decayFrames(decayFrames), .N(N)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
+ledDriver #(.readDivCount(readDivCount), .N(N)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
     .colOut(colOut), .rowOut(rowOut));
 
 endmodule

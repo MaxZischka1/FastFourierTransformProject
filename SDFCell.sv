@@ -92,12 +92,11 @@ module SDFCell#(parameter size = 8, logN = 4, xilinx = 0)(
         DelayLine #(.depth(2), .size(16))del2REOut(.dataIn(dataAddOutRE), .valid(fHalfValid), .dataOut(dataAddOutREp2), .reset(reset), .validOut(adderValidOut), .clk(clk), .en(1'b1));
         DelayLine #(.depth(2), .size(16))del2IMOut(.dataIn(dataAddOutIM), .valid(fHalfValid), .dataOut(dataAddOutIMp2), .reset(reset), .validOut(), .clk(clk), .en(1'b1));
         if (xilinx) begin : gen_DSP48
-        DSP48Mult #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
-        .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
-        end
-        else begin : gen_SBM16
-        SBM16 #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
-        .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
+            DSP48Mult #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
+            .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
+        end else begin : gen_SBM16
+            SBM16 #(.logN(logN),.logSize(logSize)) BFU(.clk(clk), .reset(reset), .valid(sHalfValid), .interOddRE1(SROutRE), .interOddIM1(SROutIM),
+            .dOutOddIM(BFUOutIM), .dOutOddRE(BFUOutRE), .validO(BFUValidOut), .en(1'b1));
         end
     end
     

@@ -17,8 +17,8 @@ adcSpi -> fifo (burst of 16) -> TopLevel (4x SDF stages) -> magToBin -> ledDrive
 | `SDFCell.sv` / `SDFCell0.sv` | Single-path delay-feedback radix-2 stage, built from `MUX2`, `DelayLine` and `dataAdder` (each add/sub does `>>1`). |
 | `SBM16.sv` | Complex twiddle multiply using 4 `SB_MAC16` DSPs. Latency is 2 clocks, Q1.15, and twiddles come from `twiddleRE/IM.hex`. |
 | `Cell1BFU.sv` | The size-4 stage's multiply by `-j`, with no DSP. |
-| `magToBin.sv` | Alpha-max-beta-min magnitude (`max + min/2`) in a 3-stage pipeline, then a saturating slice down to 8 bits. |
-| `ledDriver.sv` | Log2 bar level per bin with fast attack and decay every `decayFrames`. Scans the columns using a `readDivCount` divider and blanks between columns. |
+| `magToBin.sv` | Exact magnitude `sqrt(re² + im²)` (12-bit squares, 2-stage integer square root) in a 5-clock pipeline. Outputs `|X|/16`, saturating to `0xFF` at `|X| >= 2048`. |
+| `ledDriver.sv` | Audio bars: sums `magIn²` per column over a frame, then shows `log2(energy)/2 + 1` LEDs (6 dB per LED, max 8). Columns are octave bands for N >= 512 (at N=1024: bins 4-7, 8-15, ..., 128-255, then the top octave split into 256-359 and 360-511, i.e. 31 Hz to 4 kHz), and N/16 linear bins otherwise (one bin each at N=16). Scans the columns using a `readDivCount` divider and blanks between columns. |
 | `pins.pcf` | iCE40 pin map. |
 | `*Gen.py` | `twiddleGen.py` writes the twiddle ROM, `inputsGen.py` writes test stimulus, and `magGen.py` writes the golden `fftOut*.hex` file for `tb_magToBin`. |
 | `verilatorTB.{h,cpp}` | Shared TB harness (`tick`, `setup`, `check`, `finish`). A TB passes when it prints `PassedTB`. |
@@ -44,10 +44,10 @@ Verilator rebuilds are gated by `.stamp.verilate_<unit>` files. If a rebuild see
 - **The FFT needs contiguous `valid`.** `DelayLine` shifts on every clock (`en` is tied to 1), while the SDF counters only advance when `valid` is high. A gap in `valid` silently corrupts the output. Anything that feeds `TopLevel` must burst 16 samples on consecutive clocks. `magToBin` and `ledDriver` can handle gaps.
 - **`SBM16` is DSP-only.** It instantiates `SB_MAC16` directly. For simulation, the Makefile awk-extracts yosys's `SB_MAC16` model into `obj_dir_cells/SB_MAC16.v` (`$(SB_MAC16_SIM)`). Any new Verilator target that includes `SBM16.sv` must add `$(SB_MAC16_SIM)` to its sources and its prerequisites. **Never pass it to yosys**, because a user-defined `SB_MAC16` would override the primitive. `tb_SBM16.cpp` is a bit-exact scoreboard against the DSP path.
 - **Twiddle ROMs are loaded with `$readmemh` from the working directory.** Run sims and synthesis from the repo root. `*.hex` is gitignored, but `twiddle*.hex` and `inputs*.hex` are force-tracked.
-- **Testbenches model the RTL exactly.** `tb_top.cpp` re-implements the gain chain (`OutputToBin`, `magToLevel`, the decay in `frameRows`) and the MCP3201 framing. If you change scaling, slicing, decay or SPI timing, change the TB too.
+- **Testbenches model the RTL exactly.** `tb_top.cpp` re-implements the gain chain (`OutputToBin`, `energyToLevel`, the band energy in `frameRows`) and the MCP3201 framing. If you change scaling, slicing, banding or SPI timing, change the TB too.
 - **ADC framing** (MCP3201 datasheet): after CS falls there is one idle arm period, then 2 sample clocks, a null bit, and B11..B0 MSB-first. Each period lasts 187 clocks. TB streams send 4 zero periods followed by 12 data bits per sample.
 - **Input conditioning** is in `top.sv`: `~fifoOut[11]` converts offset binary to two's complement, sign-extended to 16 bits.
-- Sim parameter overrides live in the Makefile (`-GreadDivCount=64 -GdecayFrames=2` for top). Keep them in sync with the matching TB.
+- Sim parameter overrides live in the Makefile (`-GreadDivCount=64` for top). Keep them in sync with the matching TB.
 
 ## Code style
 

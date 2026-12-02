@@ -59,8 +59,8 @@ int spiToVal(std::vector<int> pulses){  //one SPI frame, one bit per sclk pulse
 std::vector<int16_t> wRe, wIm;
 
 void loadTwiddles(){
-    std::string suffix = FFTN == 16 ? "" : std::to_string(FFTN);
-    std::ifstream reHex("twiddleRE" + suffix + ".hex"), imHex("twiddleIM" + suffix + ".hex");
+    std::string romSize = FFTN == 16 ? "" : std::to_string(FFTN);
+    std::ifstream reHex("twiddleRE" + romSize + ".hex"), imHex("twiddleIM" + romSize + ".hex");
     uint32_t re, im;
     while(reHex >> std::hex >> re && imHex >> std::hex >> im){
         wRe.push_back((int16_t)re);
@@ -110,31 +110,34 @@ uint8_t OutputToBin(int16_t re, int16_t im){
     return mag >= 2048 ? 0xFF : (uint8_t)((int)mag >> 4);
 }
 
-int magToLevel(uint8_t mag){
-    int level = 0;
-    while(mag >> level) level++;
-    return level;
+int energyToLevel(uint64_t energy){
+    int bits = 0;
+    while(energy >> bits) bits++;
+    return bits == 0 ? 0 : std::min(8, (bits - 1)/2 + 1);
 }
 
-int decayFrames = 2;
+int bitReverse(int bin){
+    int slot = 0;
+    for(int b = 1; b < FFTN; b <<= 1) slot = (slot << 1) | ((bin & b) != 0);
+    return slot;
+}
+
 std::vector<int> held(8, 0);
-int framesShown = 0;
 
 std::vector<uint8_t> frameRows(std::vector<int> vals){
     std::vector<int16_t> re, im;
     ValToOutput(vals, re, im);
-    bool decay = framesShown % decayFrames == decayFrames - 1;
-    framesShown++;
     std::vector<uint8_t> rows;
     for(size_t c = 0; c < held.size(); c++){
-        int level = 0;
-        for(int bin = c*FFTN/16 + 1; bin <= (int)(c+1)*FFTN/16; bin++){
-            int slot = 0;
-            for(int b = 1; b < FFTN; b <<= 1) slot = (slot << 1) | ((bin & b) != 0);
-            level = std::max(level, magToLevel(OutputToBin(re[slot], im[slot])));
+        int lo = FFTN < 512 ? c*FFTN/16 + 1 : c < 6 ? (FFTN >> 8) << c : c == 6 ? FFTN/4 : FFTN*45/128;
+        int hi = FFTN < 512 ? (int)(c+1)*FFTN/16 : c < 6 ? 2*lo - 1 : c == 6 ? FFTN*45/128 - 1 : FFTN/2 - 1;
+        uint64_t energy = 0;
+        for(int bin = lo; bin <= hi; bin++){
+            int slot = bitReverse(bin);
+            uint64_t mag = OutputToBin(re[slot], im[slot]);
+            energy += mag*mag;
         }
-        int decayed = held[c] - (decay && held[c] > 0);
-        held[c] = std::max(level, decayed);
+        held[c] = energyToLevel(energy);
         rows.push_back((uint8_t)(0xFF >> (8 - held[c])));
     }
     return rows;
@@ -319,7 +322,7 @@ int main(int argc, char** argv){
     setup(tb, tfp, argc, argv, "waveform_top.vcd");
     if(FFTN != 16){
         samples.clear();
-        for(std::vector<int> tones : {std::vector<int>{128, 300}, std::vector<int>{50, 480}}){
+        for(std::vector<int> tones : {std::vector<int>{300, 400}, std::vector<int>{12, 128}}){
             for(int n = 0; n < FFTN; n++){
                 samples.push_back(0x800 + (int)std::lround(900*std::sin(2*M_PI*tones[0]*n/FFTN) + 500*std::sin(2*M_PI*tones[1]*n/FFTN)));
             }
