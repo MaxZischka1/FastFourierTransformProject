@@ -34,6 +34,8 @@ make yosys_synthesize   # -> top.json, synth.log
 make next_pnrRep        # -> top.asc, timing.json (--freq 24)
 make bitstream          # -> top.bin
 make program            # iceprog top.bin
+make arty_bitstream     # -> topArty.bit (Arty A7-100T, N=1024, openXC7)
+make arty_program       # openFPGALoader to SRAM
 make clean
 ```
 
@@ -58,6 +60,7 @@ Verilator rebuilds are gated by `.stamp.verilate_<unit>` files. If a rebuild see
 
 ## Hardware
 
+- Arty A7-100T (`arty.xdc`, built with `-DARTY`): the 100 MHz oscillator is divided by 4 to 25 MHz, `internalCount = 195` gives about 8.01 kSPS. SW0 is `startTrans`, SW1 is `resetN` (down holds reset). ADC on Pmod JA: pin 1 `adcCs`, pin 3 `adcData`, pin 4 `adcSclk`. LED `rowOut` is on JB, `colOut` on JC.
 - An MCP3201 sits behind an external Sallen-Key anti-alias filter (corner around 3–4 kHz). This is why the sample rate stays at 8 kSPS.
 - LED matrix: `colOut` drives 2N3904 low-side column switches. `rowOut` drives the anodes. The blanking time between columns exists so the transistors can fully turn off and the previous column doesn't ghost.
 - `resetN` and `startTrans` use the iCE40's internal pull-ups (see `pins.pcf`).

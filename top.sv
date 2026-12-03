@@ -1,5 +1,7 @@
-module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx = 0)(
-`ifdef VERILATOR
+module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx = 0, parameter internalCount = 187)(
+`ifdef ARTY
+    input logic clk100,
+`elsif VERILATOR
     input logic clk,
 `endif
     input logic resetN,
@@ -11,13 +13,20 @@ module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx 
     output logic [7:0] rowOut
 );
 
-`ifndef VERILATOR
+`ifdef ARTY
+logic [1:0] clkDiv = '0;
+always_ff @(posedge clk100) clkDiv <= clkDiv + 1'b1;
+
+logic clk;
+BUFG clkBuf(.I(clkDiv[1]), .O(clk));
+`elsif VERILATOR
+`else
 logic clk;
 SB_HFOSC #(.CLKHF_DIV("0b01")) osc(.CLKHFEN(1'b1), .CLKHFPU(1'b1), .CLKHF(clk));
 `endif
 
-logic [1:0] resetSync, startSync;
-initial resetSync = '0;
+logic [1:0] resetSync = '0;
+logic [1:0] startSync;
 always_ff @(posedge clk) begin
     resetSync <= {resetSync[0], resetN};
     startSync <= {startSync[0], startTrans};
@@ -29,7 +38,7 @@ assign rstN = resetSync[1];
 logic [11:0] sample;
 logic sampleValid;
 
-adcSpi spi(.startTrans(startSync[1]), .dataIn(adcData), .resetN(rstN), .clk(clk),
+adcSpi #(.internalCount(internalCount)) spi(.startTrans(startSync[1]), .dataIn(adcData), .resetN(rstN), .clk(clk),
     .scss(adcCs), .sclk(adcSclk), .validO(sampleValid), .dataOut(sample));
 
 logic [11:0] fifoOut;

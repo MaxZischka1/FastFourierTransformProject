@@ -13,7 +13,7 @@
 
 bool tb_called = false;
 
-int sclkPeriod = 187;
+int sclkPeriod = FFTN == 16 ? 187 : 195;
 int framePeriods = 16;   //sclk periods adcSpi spends on one sample
 int framePulses = 15;    //sclk pulses in those periods, the arm period holds sclk low
 int frameSize = FFTN;    //samples in one FFT frame

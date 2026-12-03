@@ -4,7 +4,7 @@ TOP_SRCS = top.sv adcSpi.sv fifo.sv magToBin.sv ledDriver.sv $(SRCS)
 SB_MAC16_SIM = obj_dir_cells/SB_MAC16.v
 DSP48E1_SIM = obj_dir_cells/DSP48E1.v
 # UNDRIVEN: allow module outputs/signals that are not driven yet
-WARN_FLAGS = -Wall -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-EOFNEWLINE
+WARN_FLAGS = -Wall -Wno-PROCASSINIT -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-EOFNEWLINE
 
 .PHONY:lint
 lint: $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM)
@@ -42,6 +42,8 @@ clean:
 	rm -rf waveform_LEDDr.vcd
 	rm -f fftOutRE.hex fftOutIM.hex
 	rm -rf waveform_bram.vcd
+	rm -f topArty.json topArty.fasm topArty.frames topArty.bit synthArty.log
+	rm -f twiddleRE1024.hex twiddleIM1024.hex
 	rm -f top.json top.asc top.bin synth.log pnr.log pnr.json report.json timing.json
 
 
@@ -255,7 +257,7 @@ sim_topArty: ./obj_dir_topArty/Vtop twiddleRE1024.hex
 	@./obj_dir_topArty/Vtop +notrace
 
 ./obj_dir_topArty/Vtop: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 $(ARTY_FLAGS) --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
+	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 $(ARTY_FLAGS) -GinternalCount=195 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
 	@make -C obj_dir_topArty -f Vtop.mk Vtop
 
 .PHONY: formal_magToBin
@@ -264,3 +266,32 @@ formal_magToBin: magToBin.sv formal_magToBin.sv
 	yosys -q -p "read_verilog -sv -formal magToBin.sv formal_magToBin.sv; prep -top formal_magToBin; flatten; cutpoint w:dut.magSq; connect -set magSqTap dut.magSq; chformal -lower; async2sync; dffunmap; write_smt2 -wires obj_dir_formal/magToBin.smt2" 2>/dev/null
 	yosys-smtbmc -s z3 -t 4 --dump-vcd obj_dir_formal/cex_magToBin.vcd obj_dir_formal/magToBin.smt2
 	yosys-smtbmc -s z3 -i -t 4 obj_dir_formal/magToBin.smt2
+
+ARTY_PART = xc7a100tcsg324-1
+ARTY_CHIPDB = OpenXC7_BlinkTest/chipdb/$(ARTY_PART).bin
+
+$(ARTY_CHIPDB):
+	mkdir -p $(@D)
+	pypy3 $(NEXTPNR_DIR)/xilinx/python/bbaexport.py --device $(ARTY_PART) --bba $(@:.bin=.bba)
+	bbasm -l $(@:.bin=.bba) $@
+
+.PHONY: arty_synthesize arty_pnr arty_bitstream arty_program
+arty_synthesize: topArty.json
+arty_pnr: topArty.fasm
+arty_bitstream: topArty.bit
+
+topArty.json: $(TOP_SRCS) twiddleRE1024.hex
+	yosys -q -l synthArty.log -p "read_verilog -sv -defer -DARTY $(TOP_SRCS); hierarchy -top top -chparam N 1024 -chparam xilinx 1 -chparam internalCount 195; synth_xilinx -flatten -abc9 -nobram -arch xc7 -top top; write_json $@"
+
+topArty.fasm: topArty.json arty.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc arty.xdc --json topArty.json --fasm $@ --freq 25
+
+topArty.frames: topArty.fasm
+	fasm2frames --part $(ARTY_PART) --db-root $(DB_DIR)/artix7 $< > $@.tmp
+	mv $@.tmp $@
+
+topArty.bit: topArty.frames
+	xc7frames2bit --part_file $(DB_DIR)/artix7/$(ARTY_PART)/part.yaml --part_name $(ARTY_PART) --frm_file $< --output_file $@
+
+arty_program: topArty.bit
+	openFPGALoader -b arty_a7_100t $<

@@ -1,6 +1,8 @@
 //Targetting SPI interface for MCP3201
 // 3 pin SPI sclk(slave clock), DOUT and CS two outputs one input
-module adcSpi(
+module adcSpi #(
+    parameter internalCount = 187 //24000000/16/8000, 8 kSPS for 500 Hz bins
+)(
     input logic startTrans,
     input logic dataIn,
     input logic resetN,
@@ -22,7 +24,6 @@ typedef enum logic [2:0] {
 } states;
 states state, next_state;
 logic [4:0] fullCounter;
-localparam internalCount = 187; //24000000/16/8000, 8 kSPS for 500 Hz bins
 logic [$clog2(internalCount)-1:0] internalCounter;
 logic changeCount; //indicates change of count
 
@@ -39,7 +40,7 @@ always_ff @(posedge clk) begin
     end
     else begin
         state <= next_state;
-            if(internalCounter == internalCount - 1) begin
+            if(internalCounter == $bits(internalCounter)'(internalCount - 1)) begin
                     sclk <= '0;
                     internalCounter <= 0;
                     changeCount <= 1'd0;
@@ -48,7 +49,7 @@ always_ff @(posedge clk) begin
             else begin
             changeCount <= 1'd0;
             internalCounter <= internalCounter + 1;
-            if(internalCounter == internalCount/2 -1) begin
+            if(internalCounter == $bits(internalCounter)'(internalCount/2 - 1)) begin
                  sclk <= 1'b1;
                  changeCount <= 1'd1;
             end

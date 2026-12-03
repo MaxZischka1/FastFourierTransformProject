@@ -22,5 +22,8 @@ obj_dir*/
 #Yosys Files
 *.json
 *.asc
+*.fasm
+*.frames
+*.bit
 .DS_Store
 *.vvp
