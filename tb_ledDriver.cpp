@@ -117,19 +117,20 @@ class LDScb{
                 delete tx;
                 return;
             }
-            uint8_t expMag = mags[bitRevIndex[check_index]];
-            uint8_t expCol = (uint8_t)(1 << check_index);
-            uint8_t expRow = model(expMag);
+            uint8_t expRow = (uint8_t)(1 << check_index);
+            uint8_t expCol = 0;
+            for(size_t c = 0; c < bitRevIndex.size(); c++){
+                if(model(mags[bitRevIndex[c]]) & expRow) expCol |= 1 << c;
+            }
 
             if(tx->colOut != expCol || tx->rowOut != expRow){
-                std::cout << "Column " << check_index << " failed at tick " << tx->tick << std::endl;
-                std::cout << "magIn: " << bin(expMag) << std::endl;
+                std::cout << "Row " << check_index << " failed at tick " << tx->tick << std::endl;
                 std::cout << "colOut DUT: " << bin(tx->colOut) << "  colOut TB: " << bin(expCol) << std::endl;
                 std::cout << "rowOut DUT: " << bin(tx->rowOut) << "  rowOut TB: " << bin(expRow) << std::endl;
                 error_count++;
             } else {
-                std::cout << "Column " << check_index << " success" << std::endl;
-                std::cout << "magIn: " << bin(expMag) << "  colOut: " << bin(tx->colOut) << "  rowOut: " << bin(tx->rowOut) << std::endl;
+                std::cout << "Row " << check_index << " success" << std::endl;
+                std::cout << "colOut: " << bin(tx->colOut) << "  rowOut: " << bin(tx->rowOut) << std::endl;
             }
             check_index++;
             delete tx;
@@ -161,7 +162,7 @@ class LDmonOut{
         VledDriver *dut;
         LDScb *scb;
         int tick_count = 0;
-        uint8_t prevCol = 0;
+        uint8_t prevRow = 0;
     public:
         LDmonOut(VledDriver *dut, LDScb *scb){
             this->dut = dut;
@@ -169,7 +170,7 @@ class LDmonOut{
         }
         void monitor(){
             int t = tick_count++;
-            if(dut->colOut != 0 && dut->colOut != prevCol && t >= checkStart){
+            if(dut->rowOut != 0 && dut->rowOut != prevRow && t >= checkStart){
                 LDTxOut *tx = new LDTxOut();
                 tb_called = true;
                 tx->colOut = dut->colOut;
@@ -177,7 +178,7 @@ class LDmonOut{
                 tx->tick = t;
                 scb->writeOut(tx);
             }
-            prevCol = dut->colOut;
+            prevRow = dut->rowOut;
         }
 };
 
@@ -203,9 +204,9 @@ int main(int argc, char** argv){
         monIn->monitor();
         monOut->monitor();
     }
-    if(!tb_called) std::cout << "colOut never asserted *ERROR*" << std::endl;
+    if(!tb_called) std::cout << "rowOut never asserted *ERROR*" << std::endl;
     if(scb->check_index != (int)bitRevIndex.size()){
-        std::cout << "checked " << scb->check_index << " of " << bitRevIndex.size() << " columns *ERROR*" << std::endl;
+        std::cout << "checked " << scb->check_index << " of " << bitRevIndex.size() << " rows *ERROR*" << std::endl;
         error_count++;
     }
     delete monIn;

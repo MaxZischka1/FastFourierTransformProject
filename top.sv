@@ -1,8 +1,10 @@
 module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx = 0, parameter internalCount = 187)(
 `ifdef ARTY
     input logic clk100,
+    input logic boost,
 `elsif VERILATOR
     input logic clk,
+    input logic boost,
 `endif
     input logic resetN,
     input logic startTrans,
@@ -21,15 +23,18 @@ logic clk;
 BUFG clkBuf(.I(clkDiv[1]), .O(clk));
 `elsif VERILATOR
 `else
+logic boost;
+assign boost = 1'b0;
 logic clk;
 SB_HFOSC #(.CLKHF_DIV("0b01")) osc(.CLKHFEN(1'b1), .CLKHFPU(1'b1), .CLKHF(clk));
 `endif
 
 logic [1:0] resetSync = '0;
-logic [1:0] startSync;
+logic [1:0] startSync, boostSync;
 always_ff @(posedge clk) begin
     resetSync <= {resetSync[0], resetN};
     startSync <= {startSync[0], startTrans};
+    boostSync <= {boostSync[0], boost};
 end
 
 logic rstN;
@@ -93,7 +98,7 @@ fifo #(.width(12), .depth(N)) sampleFifo(.clock(clk), .clr(!rstN), .write(sample
 logic signed [15:0] fftOutRE, fftOutIM;
 logic fftValid;
 
-TopLevel #(.N(N), .xilinx(xilinx)) fft(.dataInRE({{4{~fifoOut[11]}}, ~fifoOut[11], fifoOut[10:0]}), .dataInIM(16'sd0), .clk(clk),
+TopLevel #(.N(N), .xilinx(xilinx)) fft(.dataInRE(boostSync[1] ? {{2{~fifoOut[11]}}, fifoOut[10:0], 3'd0} : {{4{~fifoOut[11]}}, ~fifoOut[11], fifoOut[10:0]}), .dataInIM(16'sd0), .clk(clk),
     .valid(fifoValid), .reset(rstN), .dataOutRE(fftOutRE), .dataOutIM(fftOutIM), .validOut(fftValid));
 
 logic [7:0] mag;

@@ -12,6 +12,7 @@
 #include <Vtop.h>
 
 bool tb_called = false;
+bool boost = false;
 
 int sclkPeriod = FFTN == 16 ? 187 : 195;
 int framePeriods = 16;   //sclk periods adcSpi spends on one sample
@@ -73,7 +74,7 @@ void ValToOutput(std::vector<int> vals, std::vector<int16_t> &re, std::vector<in
     re.resize(n);
     im.resize(n);
     for(int s = 0; s < n; s++){
-        re[s] = (int16_t)(vals[s] - 0x800);
+        re[s] = (int16_t)((vals[s] - 0x800) * (boost ? 8 : 1));
         im[s] = 0;
     }
     for(int i = n; i >= 2; i /= 2){
@@ -159,8 +160,8 @@ class TopTxIn{
 
 class TopTxOut{
     public:
-        int colOut;   //one hot, column 1 is 0x01 up to column 8 at 0x80
-        uint8_t rowOut;
+        int colOut;
+        uint8_t rowOut;   //one hot, row 1 is 0x01 up to row 8 at 0x80
         int tick;
 };
 
@@ -187,27 +188,30 @@ int refreshCycles = 8*readDivCount;    //clk cycles the ledDriver takes to walk 
 class TopScb{
     private:
         std::vector<int> pulses, vals;  //bits of the SPI frame coming in, then whole samples
-        std::vector<uint8_t> rows;      //the 8 rows this frame must put on the display, empty when none is due
-        int column = 0;                 //how many columns of this frame have been checked
+        std::vector<uint8_t> rows;      //the 8 column bars this frame must put on the display, empty when none is due
+        int row = 0;                    //how many rows of this frame have been checked
         int checkAt = 0;                //tick from which the display is certain to hold this frame
 
-        void checkColumn(TopTxOut *tx){
-            int solCol = 1 << column;
-            uint8_t solRow = rows[column];
+        void checkRow(TopTxOut *tx){
+            uint8_t solRow = 1 << row;
+            int solCol = 0;
+            for(size_t c = 0; c < rows.size(); c++){
+                if(rows[c] & solRow) solCol |= 1 << c;
+            }
             if(tx->colOut == solCol && tx->rowOut == solRow){
-                std::cout << "Frame " << frames_fed << " column " << column + 1 << " success  rowOut "
-                          << std::bitset<8>(tx->rowOut) << std::endl;
+                std::cout << "Frame " << frames_fed << " row " << row + 1 << " success  colOut "
+                          << std::bitset<8>(tx->colOut) << std::endl;
             } else {
-                std::cout << "Frame " << frames_fed << " column " << column + 1 << " failed at tick " << tx->tick << std::endl;
+                std::cout << "Frame " << frames_fed << " row " << row + 1 << " failed at tick " << tx->tick << std::endl;
                 std::cout << "  DUT colOut " << std::bitset<8>(tx->colOut) << "  rowOut " << std::bitset<8>(tx->rowOut) << std::endl;
                 std::cout << "  TB  colOut " << std::bitset<8>(solCol)     << "  rowOut " << std::bitset<8>(solRow) << std::endl;
                 error_count++;
             }
-            column++;
-            if(column == (int)rows.size()){   //whole display checked, nothing due until the next frame
+            row++;
+            if(row == (int)rows.size()){   //whole display checked, nothing due until the next frame
                 frames_checked++;
                 rows.clear();
-                column = 0;
+                row = 0;
             }
         }
     public:
@@ -226,20 +230,20 @@ class TopScb{
                 frames_fed++;
                 checkAt = tx->tick + 4*FFTN + refreshCycles;   //the FFT and one whole refresh both finish inside this
                 std::cout << "Frame " << frames_fed << " fed, display must hold these rows from tick " << checkAt << std::endl;
-                printRows("  TB rows: ", rows);
+                printRows("  TB bars: ", rows);
             }
             delete tx;
         }
 
         void writeOut(TopTxOut *tx){
             bool nothingDue = rows.empty() || tx->tick < checkAt;   //no frame to check, or the display has not caught up
-            bool midRefresh = column == 0 && tx->colOut != 1;       //never start checking halfway through a refresh
-            if(!nothingDue && !midRefresh) checkColumn(tx);
+            bool midRefresh = row == 0 && tx->rowOut != 1;       //never start checking halfway through a refresh
+            if(!nothingDue && !midRefresh) checkRow(tx);
             delete tx;
         }
 
         void report(){
-            if(!tb_called) std::cout << "colOut never driven *ERROR*" << std::endl;
+            if(!tb_called) std::cout << "rowOut never driven *ERROR*" << std::endl;
             if(frames_checked != frames_fed){
                 std::cout << "checked " << frames_checked << " of " << frames_fed << " FFT frames *ERROR*" << std::endl;
                 error_count++;
@@ -260,6 +264,7 @@ class TopDrive{
             dut->adcData = tx->adcData;
             dut->resetN = tx->resetN;
             dut->startTrans = tx->startTrans;
+            dut->boost = boost;
             delete tx;
         }
 };
@@ -296,7 +301,7 @@ class TopmonOut{
         Vtop *dut;
         TopScb *scb;
         int tick_count = 0;
-        uint8_t prevCol = 0;
+        uint8_t prevRow = 0;
     public:
         TopmonOut(Vtop *dut, TopScb *scb){
             this->dut = dut;
@@ -304,7 +309,7 @@ class TopmonOut{
         }
         void monitor(){
             tick_count++;
-            if(dut->colOut != 0 && dut->colOut != prevCol){
+            if(dut->rowOut != 0 && dut->rowOut != prevRow){
                 TopTxOut *tx = new TopTxOut();
                 tb_called = true;
                 tx->colOut = dut->colOut;
@@ -312,7 +317,7 @@ class TopmonOut{
                 tx->tick = tick_count;
                 scb->writeOut(tx);
             }
-            prevCol = dut->colOut;
+            prevRow = dut->rowOut;
         }
 };
 
@@ -327,6 +332,10 @@ int main(int argc, char** argv){
                 samples.push_back(0x800 + (int)std::lround(900*std::sin(2*M_PI*tones[0]*n/FFTN) + 500*std::sin(2*M_PI*tones[1]*n/FFTN)));
             }
         }
+    }
+    boost = std::string(Verilated::commandArgsPlusMatch("boost")) == "+boost";
+    if(boost){
+        for(int &sample : samples) sample = 0x800 + (sample - 0x800)/8;
     }
     if((int)samples.size() % frameSize != 0)
         std::cout << "samples don't fill whole FFT frames *ERROR*" << std::endl;

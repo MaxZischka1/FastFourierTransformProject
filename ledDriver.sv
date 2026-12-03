@@ -86,8 +86,8 @@ always_ff @(posedge clk) begin
             rowOut <= 8'd0;
         end
         else begin
-            colOut <= 8'd1 << readCounter; //driving grounding outputs through 3904 selecting which column.
-            rowOut <= 8'hFF >> (4'd8 - held[readCounter]);
+            for(int c = 0; c < 8; c++) colOut[c] <= held[c] > 4'(readCounter); //driving grounding outputs through 3904 selecting which column.
+            rowOut <= 8'd1 << readCounter;
         end
     end
 end

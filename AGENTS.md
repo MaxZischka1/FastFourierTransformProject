@@ -18,7 +18,7 @@ adcSpi -> fifo (burst of 16) -> TopLevel (4x SDF stages) -> magToBin -> ledDrive
 | `SBM16.sv` | Complex twiddle multiply using 4 `SB_MAC16` DSPs. Latency is 2 clocks, Q1.15, and twiddles come from `twiddleRE/IM.hex`. |
 | `Cell1BFU.sv` | The size-4 stage's multiply by `-j`, with no DSP. |
 | `magToBin.sv` | Exact magnitude `sqrt(re² + im²)` (12-bit squares, 2-stage integer square root) in a 5-clock pipeline. Outputs `|X|/16`, saturating to `0xFF` at `|X| >= 2048`. |
-| `ledDriver.sv` | Audio bars: sums `magIn²` per column over a frame, then shows `log2(energy)/2 + 1` LEDs (6 dB per LED, max 8). Columns are octave bands for N >= 512 (at N=1024: bins 4-7, 8-15, ..., 128-255, then the top octave split into 256-359 and 360-511, i.e. 31 Hz to 4 kHz), and N/16 linear bins otherwise (one bin each at N=16). Scans the columns using a `readDivCount` divider and blanks between columns. |
+| `ledDriver.sv` | Audio bars: sums `magIn²` per column over a frame, then shows `log2(energy)/2 + 1` LEDs (6 dB per LED, max 8). Columns are octave bands for N >= 512 (at N=1024: bins 4-7, 8-15, ..., 128-255, then the top octave split into 256-359 and 360-511, i.e. 31 Hz to 4 kHz), and N/16 linear bins otherwise (one bin each at N=16). Scans the rows (one-hot `rowOut`, `colOut` selects the lit columns) using a `readDivCount` divider and blanks between rows. |
 | `pins.pcf` | iCE40 pin map. |
 | `*Gen.py` | `twiddleGen.py` writes the twiddle ROM, `inputsGen.py` writes test stimulus, and `magGen.py` writes the golden `fftOut*.hex` file for `tb_magToBin`. |
 | `verilatorTB.{h,cpp}` | Shared TB harness (`tick`, `setup`, `check`, `finish`). A TB passes when it prints `PassedTB`. |
@@ -60,7 +60,7 @@ Verilator rebuilds are gated by `.stamp.verilate_<unit>` files. If a rebuild see
 
 ## Hardware
 
-- Arty A7-100T (`arty.xdc`, built with `-DARTY`): the 100 MHz oscillator is divided by 4 to 25 MHz, `internalCount = 195` gives about 8.01 kSPS. SW0 is `startTrans`, SW1 is `resetN` (down holds reset). ADC on Pmod JA: pin 1 `adcCs`, pin 3 `adcData`, pin 4 `adcSclk`. LED `rowOut` is on JB, `colOut` on JC.
+- Arty A7-100T (`arty.xdc`, built with `-DARTY`): the 100 MHz oscillator is divided by 4 to 25 MHz, `internalCount = 195` gives about 8.01 kSPS. SW0 is `startTrans`, SW1 is `resetN` (down holds reset), SW3 is `boost` (8x gain into the FFT). ADC on Pmod JA: pin 1 `adcCs`, pin 3 `adcData`, pin 4 `adcSclk`. LED `rowOut` is on JB, `colOut` on JC.
 - An MCP3201 sits behind an external Sallen-Key anti-alias filter (corner around 3–4 kHz). This is why the sample rate stays at 8 kSPS.
-- LED matrix: `colOut` drives 2N3904 low-side column switches. `rowOut` drives the anodes. The blanking time between columns exists so the transistors can fully turn off and the previous column doesn't ghost.
+- LED matrix: `colOut` drives 2N3904 low-side column switches. `rowOut` drives the anodes. Scanning is by row so that each column's series resistor feeds one LED. The blanking time between rows lets the transistors fully turn off so the previous row doesn't ghost.
 - `resetN` and `startTrans` use the iCE40's internal pull-ups (see `pins.pcf`).

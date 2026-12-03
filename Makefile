@@ -255,6 +255,7 @@ sim_TopLevelArty: ./obj_dir_TopLevelArty/VTopLevel twiddleRE1024.hex
 
 sim_topArty: ./obj_dir_topArty/Vtop twiddleRE1024.hex
 	@./obj_dir_topArty/Vtop +notrace
+	@./obj_dir_topArty/Vtop +notrace +boost
 
 ./obj_dir_topArty/Vtop: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
 	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 $(ARTY_FLAGS) -GinternalCount=195 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
