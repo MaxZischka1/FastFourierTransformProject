@@ -189,7 +189,7 @@ waveform_top.vcd: ./obj_dir_top/Vtop
 	@make -C obj_dir_top -f Vtop.mk Vtop
 
 .stamp.verilate_top: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=1073741824 -GpeakDiv=1073741824 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_top -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
+	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_top -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
 	@touch .stamp.verilate_top
 
 .stamp.verilate_adcSpi: adcSpi.sv tb_adcSpi.cpp
@@ -258,7 +258,7 @@ sim_topArty: ./obj_dir_topArty/Vtop twiddleRE1024.hex
 	@./obj_dir_topArty/Vtop +notrace +boost
 
 ./obj_dir_topArty/Vtop: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=1073741824 -GpeakDiv=1073741824 $(ARTY_FLAGS) -GinternalCount=195 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
+	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0 $(ARTY_FLAGS) -GinternalCount=195 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
 	@make -C obj_dir_topArty -f Vtop.mk Vtop
 
 .PHONY: formal_magToBin

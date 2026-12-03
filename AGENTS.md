@@ -49,7 +49,7 @@ Verilator rebuilds are gated by `.stamp.verilate_<unit>` files. If a rebuild see
 - **Testbenches model the RTL exactly.** `tb_top.cpp` re-implements the gain chain (`OutputToBin`, `energyToLevel`, the band energy in `frameRows`) and the MCP3201 framing. If you change scaling, slicing, banding or SPI timing, change the TB too.
 - **ADC framing** (MCP3201 datasheet): after CS falls there is one idle arm period, then 2 sample clocks, a null bit, and B11..B0 MSB-first. Each period lasts 187 clocks. TB streams send 4 zero periods followed by 12 data bits per sample.
 - **Input conditioning** is in `top.sv`: `~fifoOut[11]` converts offset binary to two's complement, sign-extended to 16 bits.
-- Sim parameter overrides live in the Makefile (`-GreadDivCount=64` and huge `-GdecayDiv`/`-GpeakDiv` for top so the attack path is checked without decay; `-GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3` for LEDDr, whose TB models decay and peak). Keep them in sync with the matching TB.
+- Sim parameter overrides live in the Makefile (`-GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0` for top so the display settles to exactly each frame before it is checked; `-GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3` for LEDDr, whose TB models decay and peak). Keep them in sync with the matching TB.
 
 ## Code style
 
