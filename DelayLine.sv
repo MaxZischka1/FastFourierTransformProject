@@ -13,18 +13,16 @@ module DelayLine #(parameter depth=4, size=4)
     logic [depth-1:0] pipeReg;
 
     always_ff @(posedge clk) begin
-        if (!reset) begin
-            pipeReg <= '0;
-            for (int i = 0; i < depth; i++)
-                stage[i] <= '0;
-        end else if (en) begin
-            stage[0]   <= dataIn;
-            pipeReg[0] <= valid;
-            for (int i = 1; i < depth; i++) begin
-                stage[i]   <= stage[i-1];
-                pipeReg[i] <= pipeReg[i-1];
-            end
+        if (en) begin
+            stage[0] <= dataIn;
+            for (int i = 1; i < depth; i++)
+                stage[i] <= stage[i-1];
         end
+    end
+
+    always_ff @(posedge clk) begin
+        if (!reset) pipeReg <= '0;
+        else if (en) pipeReg <= depth'({pipeReg, valid});
     end
 
     assign validOut = pipeReg[depth-1];

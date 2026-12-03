@@ -138,7 +138,7 @@ std::vector<uint8_t> frameRows(std::vector<int> vals){
             uint64_t mag = OutputToBin(re[slot], im[slot]);
             energy += mag*mag;
         }
-        held[c] = energyToLevel(energy);
+        held[c] = std::max(held[c], energyToLevel(energy));
         rows.push_back((uint8_t)(0xFF >> (8 - held[c])));
     }
     return rows;

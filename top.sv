@@ -1,4 +1,4 @@
-module top #(parameter readDivCount = 16384, parameter N = 16, parameter xilinx = 0, parameter internalCount = 187)(
+module top #(parameter readDivCount = 2048, parameter decayDiv = 131072, parameter peakDiv = 2097152, parameter peakHold = 8, parameter N = 16, parameter xilinx = 0, parameter internalCount = 187)(
 `ifdef ARTY
     input logic clk100,
     input logic boost,
@@ -107,7 +107,7 @@ logic magValid;
 magToBin mag2bin(.FFTOutRE(fftOutRE), .FFTOutIM(fftOutIM), .validI(fftValid), .clk(clk),
     .reset(rstN), .MagOut(mag), .validO(magValid));
 
-ledDriver #(.readDivCount(readDivCount), .N(N)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
+ledDriver #(.readDivCount(readDivCount), .decayDiv(decayDiv), .peakDiv(peakDiv), .peakHold(peakHold), .N(N)) leds(.clk(clk), .reset(rstN), .magIn(mag), .validI(magValid),
     .colOut(colOut), .rowOut(rowOut));
 
 endmodule
