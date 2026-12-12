@@ -1,0 +1,42 @@
+[tasks]
+prove_d1s1 prove d1 s1
+prove_d1s16 prove d1 s16
+prove_d2s1 prove d2 s1
+prove_d2s16 prove d2 s16
+prove_d4s1 prove d4 s1
+prove_d4s16 prove d4 s16
+prove_d8s1 prove d8 s1
+prove_d8s16 prove d8 s16
+cover_d1s1 cover d1 s1
+cover_d1s16 cover d1 s16
+cover_d2s1 cover d2 s1
+cover_d2s16 cover d2 s16
+cover_d4s1 cover d4 s1
+cover_d4s16 cover d4 s16
+cover_d8s1 cover d8 s1
+cover_d8s16 cover d8 s16
+
+[options]
+prove: mode prove
+prove: depth 12
+cover: mode cover
+cover: depth 24
+multiclock off
+
+[engines]
+smtbmc yices
+
+[script]
+read -formal DelayLine.sv
+read -formal formal_delayLine.sv
+d1: chparam -set depth 1 formal_delayLine
+d2: chparam -set depth 2 formal_delayLine
+d4: chparam -set depth 4 formal_delayLine
+d8: chparam -set depth 8 formal_delayLine
+s1: chparam -set size 1 formal_delayLine
+s16: chparam -set size 16 formal_delayLine
+prep -top formal_delayLine
+
+[files]
+../DelayLine.sv
+formal_delayLine.sv
