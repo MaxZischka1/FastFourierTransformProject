@@ -1,0 +1,44 @@
+[tasks]
+prove4 s4 prv p4
+prove8 s8 prv pm
+prove16 s16 prv pm
+cover4 s4 cov p4
+cover8 s8 cov pm
+cover16 s16 cov pm
+gap4 s4 gap
+gap8 s8 gap
+gap16 s16 gap
+
+[options]
+prv: mode prove
+prv: depth 24
+cov: mode cover
+cov: depth 60
+cover16: depth 80
+gap: mode cover
+gap: depth 30
+
+[engines]
+smtbmc yices
+
+[script]
+gap: read -define GAP
+read -formal MUX2.sv dataAdder.sv DelayLine.sv Cell1BFU.sv abstract_SBM16.sv SDFCell.sv formal_sdfCell.sv
+s4: chparam -set size 4 formal_sdfCell
+s8: chparam -set size 8 formal_sdfCell
+s16: chparam -set size 16 formal_sdfCell
+prep -top formal_sdfCell
+flatten
+prv: connect -set counterProbe dut.counter
+cov: connect -set counterProbe dut.counter
+p4: connect -set evOddProbe dut.gen_CellN.BFU.EvOdd
+pm: connect -set twiddleProbe dut.gen_Cell1.gen_SBM16.BFU.counter
+
+[files]
+../MUX2.sv
+../dataAdder.sv
+../DelayLine.sv
+../Cell1BFU.sv
+abstract_SBM16.sv
+../SDFCell.sv
+formal_sdfCell.sv

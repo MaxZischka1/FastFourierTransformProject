@@ -1,0 +1,100 @@
+[tasks]
+prove16 prove d16
+prove8 prove d8
+prove4 prove d4
+spaced16 prove d16 spaced
+spaced4 prove d4 spaced
+cover16 cover d16
+cover4 cover d4
+coverspaced4 cover d4 spaced
+coverspaced16 cover d16 spaced
+
+[options]
+prove: mode prove
+prove: depth 6
+cover: mode cover
+cover16: depth 60
+cover4: depth 24
+coverspaced4: depth 40
+coverspaced16: depth 116
+
+[engines]
+smtbmc yices
+
+[script]
+read -formal fifo.sv
+read -formal formal_fifo.sv
+d16: chparam -set depth 16 formal_fifo
+d8: chparam -set depth 8 formal_fifo
+d4: chparam -set depth 4 formal_fifo
+spaced: chparam -set spaced 1 formal_fifo
+prep -top formal_fifo
+flatten
+memory_map
+opt_clean
+connect -set dutWritePtr dut.writePtr
+connect -set dutReadPtr dut.readPtr
+connect -set dutBursting dut.bursting
+connect -set dutBurstCount dut.burstCount
+cd formal_fifo
+d16: rename dut.mem[0] memSlot0
+d16: rename dut.mem[1] memSlot1
+d16: rename dut.mem[2] memSlot2
+d16: rename dut.mem[3] memSlot3
+d16: rename dut.mem[4] memSlot4
+d16: rename dut.mem[5] memSlot5
+d16: rename dut.mem[6] memSlot6
+d16: rename dut.mem[7] memSlot7
+d16: rename dut.mem[8] memSlot8
+d16: rename dut.mem[9] memSlot9
+d16: rename dut.mem[10] memSlot10
+d16: rename dut.mem[11] memSlot11
+d16: rename dut.mem[12] memSlot12
+d16: rename dut.mem[13] memSlot13
+d16: rename dut.mem[14] memSlot14
+d16: rename dut.mem[15] memSlot15
+d16: connect -set dutMem[11:0] memSlot0
+d16: connect -set dutMem[23:12] memSlot1
+d16: connect -set dutMem[35:24] memSlot2
+d16: connect -set dutMem[47:36] memSlot3
+d16: connect -set dutMem[59:48] memSlot4
+d16: connect -set dutMem[71:60] memSlot5
+d16: connect -set dutMem[83:72] memSlot6
+d16: connect -set dutMem[95:84] memSlot7
+d16: connect -set dutMem[107:96] memSlot8
+d16: connect -set dutMem[119:108] memSlot9
+d16: connect -set dutMem[131:120] memSlot10
+d16: connect -set dutMem[143:132] memSlot11
+d16: connect -set dutMem[155:144] memSlot12
+d16: connect -set dutMem[167:156] memSlot13
+d16: connect -set dutMem[179:168] memSlot14
+d16: connect -set dutMem[191:180] memSlot15
+d8: rename dut.mem[0] memSlot0
+d8: rename dut.mem[1] memSlot1
+d8: rename dut.mem[2] memSlot2
+d8: rename dut.mem[3] memSlot3
+d8: rename dut.mem[4] memSlot4
+d8: rename dut.mem[5] memSlot5
+d8: rename dut.mem[6] memSlot6
+d8: rename dut.mem[7] memSlot7
+d8: connect -set dutMem[11:0] memSlot0
+d8: connect -set dutMem[23:12] memSlot1
+d8: connect -set dutMem[35:24] memSlot2
+d8: connect -set dutMem[47:36] memSlot3
+d8: connect -set dutMem[59:48] memSlot4
+d8: connect -set dutMem[71:60] memSlot5
+d8: connect -set dutMem[83:72] memSlot6
+d8: connect -set dutMem[95:84] memSlot7
+d4: rename dut.mem[0] memSlot0
+d4: rename dut.mem[1] memSlot1
+d4: rename dut.mem[2] memSlot2
+d4: rename dut.mem[3] memSlot3
+d4: connect -set dutMem[11:0] memSlot0
+d4: connect -set dutMem[23:12] memSlot1
+d4: connect -set dutMem[35:24] memSlot2
+d4: connect -set dutMem[47:36] memSlot3
+cd ..
+
+[files]
+../fifo.sv
+formal_fifo.sv

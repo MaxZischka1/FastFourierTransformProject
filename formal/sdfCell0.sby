@@ -1,0 +1,29 @@
+[tasks]
+prove
+cover
+gap
+
+[options]
+prove: mode prove
+prove: depth 8
+cover: mode cover
+cover: depth 24
+gap: mode cover
+gap: depth 12
+
+[engines]
+smtbmc yices
+
+[script]
+gap: read -define GAP
+read -formal MUX2.sv dataAdder.sv DelayLine.sv SDFCell0.sv formal_sdfCell0.sv
+prep -top formal_sdfCell0
+flatten
+prove: connect -set evOddProbe dut.EvOdd
+
+[files]
+../MUX2.sv
+../dataAdder.sv
+../DelayLine.sv
+../SDFCell0.sv
+formal_sdfCell0.sv
