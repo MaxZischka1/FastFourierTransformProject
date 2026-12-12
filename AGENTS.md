@@ -36,6 +36,7 @@ make bitstream          # -> top.bin
 make program            # iceprog top.bin
 make arty_bitstream     # -> topArty.bit (Arty A7-100T, N=1024, openXC7)
 make arty_program       # openFPGALoader to SRAM
+make led_test           # build + flash ledTest.sv (Arty LED matrix test: walking dot, all on, staircase)
 make clean
 ```
 

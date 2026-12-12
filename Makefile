@@ -30,7 +30,7 @@ clean:
 	rm -rf waveform_TopLevel.vcd
 	rm -rf ./obj_dir_SBM16 ./obj_dir_cells waveform_SBM16.vcd
 	rm -rf ./obj_dir_DSP48Mult waveform_DSP48Mult.vcd
-	rm -rf ./obj_dir_formal
+	rm -rf ./obj_dir_formal ./obj_dir_ledTest
 	rm -rf ./obj_dir_TopLevelArty ./obj_dir_topArty waveform_TopLevelArty.vcd
 	rm -rf ./obj_dir_SDFCell waveform_SDFCell.vcd
 	rm -rf ./obj_dir_top waveform_top.vcd
@@ -295,4 +295,30 @@ topArty.bit: topArty.frames
 	xc7frames2bit --part_file $(DB_DIR)/artix7/$(ARTY_PART)/part.yaml --part_name $(ARTY_PART) --frm_file $< --output_file $@
 
 arty_program: topArty.bit
+	openFPGALoader -b arty_a7_100t $<
+
+LED_TEST_DIR = obj_dir_ledTest
+
+.PHONY: led_test led_test_bitstream
+led_test_bitstream: $(LED_TEST_DIR)/ledTest.bit
+
+$(LED_TEST_DIR)/ledTest.xdc: arty.xdc
+	mkdir -p $(@D)
+	grep -E 'clk100|adcCs|adcSclk|rowOut|colOut' $< > $@
+
+$(LED_TEST_DIR)/ledTest.json: ledTest.sv
+	mkdir -p $(@D)
+	yosys -q -l $(LED_TEST_DIR)/synth.log -p "read_verilog -sv $<; synth_xilinx -flatten -abc9 -nobram -arch xc7 -top ledTest; write_json $@"
+
+$(LED_TEST_DIR)/ledTest.fasm: $(LED_TEST_DIR)/ledTest.json $(LED_TEST_DIR)/ledTest.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc $(LED_TEST_DIR)/ledTest.xdc --json $< --fasm $@ --freq 100
+
+$(LED_TEST_DIR)/ledTest.frames: $(LED_TEST_DIR)/ledTest.fasm
+	fasm2frames --part $(ARTY_PART) --db-root $(DB_DIR)/artix7 $< > $@.tmp
+	mv $@.tmp $@
+
+$(LED_TEST_DIR)/ledTest.bit: $(LED_TEST_DIR)/ledTest.frames
+	xc7frames2bit --part_file $(DB_DIR)/artix7/$(ARTY_PART)/part.yaml --part_name $(ARTY_PART) --frm_file $< --output_file $@
+
+led_test: $(LED_TEST_DIR)/ledTest.bit
 	openFPGALoader -b arty_a7_100t $<
