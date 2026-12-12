@@ -1,0 +1,44 @@
+[tasks]
+prove6 n6 prove free
+prove7 n7 prove free
+prove8 n8 prove free
+model6 n6 prove model
+model7 n7 prove model
+model8 n8 prove model
+cover6 n6 cover free
+cover7 n7 cover free
+coverModel6 n6 cover model
+prove187 n187 prove free
+model187 n187 prove model
+prove195 n195 prove free
+model195 n195 prove model
+
+[options]
+prove: mode prove
+prove: depth 3
+cover: mode cover
+cover: depth 230
+
+[engines]
+smtbmc yices
+
+[script]
+read -formal adcSpi.sv
+n6: hierarchy -top adcSpi -chparam internalCount 6
+n7: hierarchy -top adcSpi -chparam internalCount 7
+n8: hierarchy -top adcSpi -chparam internalCount 8
+n187: hierarchy -top adcSpi -chparam internalCount 187
+n195: hierarchy -top adcSpi -chparam internalCount 195
+expose adcSpi/w:state adcSpi/w:fullCounter adcSpi/w:internalCounter adcSpi/w:changeCount
+free: read -formal formal_adcSpi.sv
+model: read -formal -DADCMODEL formal_adcSpi.sv
+n6: hierarchy -top formal_adcSpi -chparam internalCount 6
+n7: hierarchy -top formal_adcSpi -chparam internalCount 7
+n8: hierarchy -top formal_adcSpi -chparam internalCount 8
+n187: hierarchy -top formal_adcSpi -chparam internalCount 187
+n195: hierarchy -top formal_adcSpi -chparam internalCount 195
+prep -top formal_adcSpi
+
+[files]
+../adcSpi.sv
+formal_adcSpi.sv
