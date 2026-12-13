@@ -1,324 +1,275 @@
-MODULE=TopLevel
-SRCS = $(MODULE).sv MUX2.sv SDFCell.sv dataAdder.sv DelayLine.sv SBM16.sv SDFCell0.sv Cell1BFU.sv DSP48Mult.sv
-TOP_SRCS = top.sv adcSpi.sv fifo.sv magToBin.sv ledDriver.sv $(SRCS)
-SB_MAC16_SIM = obj_dir_cells/SB_MAC16.v
-DSP48E1_SIM = obj_dir_cells/DSP48E1.v
-# UNDRIVEN: allow module outputs/signals that are not driven yet
-WARN_FLAGS = -Wall -Wno-PROCASSINIT -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-EOFNEWLINE
-
-.PHONY:lint
-lint: $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator --lint-only $(WARN_FLAGS) -sv $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module TopLevel
-
-$(SB_MAC16_SIM):
-	mkdir -p obj_dir_cells
-	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME; do echo "/* verilator lint_off $$w */"; done; awk '/^module SB_MAC16/,/^endmodule/' $(shell yosys-config --datdir)/ice40/cells_sim.v; } > $(SB_MAC16_SIM)
-
-$(DSP48E1_SIM):
-	mkdir -p obj_dir_cells
-	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME GENUNNAMED UNUSEDPARAM PROCASSINIT COMBDLY LATCH CASEINCOMPLETE BLKSEQ MULTIDRIVEN UNOPTFLAT WIDTH ASCRANGE SELRANGE; do echo "/* verilator lint_off $$w */"; done; awk '/^module DSP48E1/,/^endmodule/' $(shell yosys-config --datdir)/xilinx/cells_sim.v; } > $(DSP48E1_SIM)
-
-.PHONY: lint_adcSpi
-lint_adcSpi: adcSpi.sv
-	verilator --lint-only -Wall -Wno-EOFNEWLINE -Wno-DECLFILENAME -sv adcSpi.sv --top-module adcSpi
-
-.PHONY: clean
-clean:
-	rm -rf .stamp.*;
-	rm -rf ./obj_dir_TopLevel
-	rm -rf ./obj_dir_bram
-	rm -rf waveform_TopLevel.vcd
-	rm -rf ./obj_dir_SBM16 ./obj_dir_cells waveform_SBM16.vcd
-	rm -rf ./obj_dir_DSP48Mult waveform_DSP48Mult.vcd
-	rm -rf ./obj_dir_formal ./obj_dir_ledTest
-	rm -rf ./obj_dir_TopLevelArty ./obj_dir_topArty waveform_TopLevelArty.vcd
-	rm -rf ./obj_dir_SDFCell waveform_SDFCell.vcd
-	rm -rf ./obj_dir_top waveform_top.vcd
-	rm -rf ./obj_dir_adcSpi
-	rm -rf waveform_spi.vcd
-	rm -rf ./obj_dir_magToBin
-	rm -rf waveform_magToBin.vcd
-	rm -rf ./obj_dir_LEDDr
-	rm -rf waveform_LEDDr.vcd
-	rm -f fftOutRE.hex fftOutIM.hex
-	rm -rf waveform_bram.vcd
-	rm -f topArty.json topArty.fasm topArty.frames topArty.bit synthArty.log
-	rm -f twiddleRE1024.hex twiddleIM1024.hex
-	rm -f top.json top.asc top.bin synth.log pnr.log pnr.json report.json timing.json
-
-
-waves_bram: waveform_bram.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_bram.vcd
-
-sim_bram: waveform_bram.vcd
-
-waveform_bram.vcd: ./obj_dir_bram/VBRAM
-	@./obj_dir_bram/VBRAM
-
-./obj_dir_bram/VBRAM: .stamp.verilate_bram
-	@make -C obj_dir_bram -f VBRAM.mk VBRAM
-
-.stamp.verilate_bram: BRAM.sv tb_BRAM.cpp
-	verilator $(WARN_FLAGS) --trace -cc BRAM.sv --top-module BRAM --exe tb_BRAM.cpp verilatorTB.cpp --Mdir obj_dir_bram -CFLAGS "-std=c++17"
-	@touch .stamp.verilate_bram
-
-waves_SBM16: waveform_SBM16.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_SBM16.vcd
-
-sim_SBM16: waveform_SBM16.vcd
+.DELETE_ON_ERROR:
+.DEFAULT_GOAL := help
+.SUFFIXES:
+
+override BUILD := build
+ICE40 := $(BUILD)/ice40
+ARTY := $(BUILD)/arty
+LEDTEST := $(BUILD)/ledTest
+FORMAL := $(BUILD)/formal
+CELLS := $(BUILD)/cells
+
+VERILATOR := verilator
+VERILATOR_MIN := 5.038
+
+FFT_SRCS := rtl/fft/TopLevel.sv rtl/fft/MUX2.sv rtl/fft/SDFCell.sv rtl/fft/dataAdder.sv rtl/fft/DelayLine.sv rtl/fft/ice40/SBM16.sv rtl/fft/SDFCell0.sv rtl/fft/Cell1BFU.sv rtl/fft/xilinx/DSP48Mult.sv
+TOP_SRCS := rtl/top.sv rtl/frontend/adcSpi.sv rtl/frontend/fifo.sv rtl/display/magToBin.sv rtl/display/ledDriver.sv $(FFT_SRCS)
+
+SB_MAC16_SIM := $(CELLS)/SB_MAC16.v
+DSP48E1_SIM := $(CELLS)/DSP48E1.v
+VENDOR_SIM := $(SB_MAC16_SIM) $(DSP48E1_SIM)
+TB_COMMON := sim/verilatorTB.h sim/verilatorTB.cpp
+
+WARN_FLAGS := -Wall -Wno-PROCASSINIT -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-EOFNEWLINE
+LINT_FLAGS := $(WARN_FLAGS) -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
+TOP_SIM_PARAMS := -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0
+ARTY_GFLAGS := -GN=1024 -Gxilinx=1
+
+SIMS := SBM16 DSP48Mult SDFCell TopLevel adcSpi magToBin ledDriver top TopLevelArty topArty
+
+SBM16_SRCS := rtl/fft/ice40/SBM16.sv $(SB_MAC16_SIM)
+SBM16_GFLAGS := -GlogN=4 -GlogSize=4
+SBM16_DATA := twiddleRE.hex twiddleIM.hex
+
+DSP48Mult_SRCS := rtl/fft/xilinx/DSP48Mult.sv $(DSP48E1_SIM)
+DSP48Mult_GFLAGS := -GlogN=4 -GlogSize=4
+DSP48Mult_DATA := twiddleRE.hex twiddleIM.hex
+
+SDFCell_SRCS := $(FFT_SRCS) $(VENDOR_SIM)
+SDFCell_WARN := -Wno-UNUSED
+SDFCell_DATA := twiddleRE.hex twiddleIM.hex inputsRE.hex inputsIM.hex
+
+TopLevel_SRCS := $(FFT_SRCS) $(VENDOR_SIM)
+TopLevel_WARN := -Wno-UNUSED
+TopLevel_DEFS := -DFFTN=16
+TopLevel_DATA := twiddleRE.hex twiddleIM.hex inputsRE.hex inputsIM.hex
+
+adcSpi_SRCS := rtl/frontend/adcSpi.sv
+adcSpi_WARN := -Wno-UNUSED -Wno-DECLFILENAME
+
+magToBin_SRCS := rtl/display/magToBin.sv
+magToBin_WARN := -Wno-UNUSED
+magToBin_DATA := fftOutRE.hex fftOutIM.hex
+
+ledDriver_SRCS := rtl/display/ledDriver.sv
+ledDriver_WARN := -Wno-UNUSED
+ledDriver_GFLAGS := -GreadDivCount=8 -GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3
+
+top_SRCS := $(TOP_SRCS) $(VENDOR_SIM)
+top_WARN := -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
+top_GFLAGS := $(TOP_SIM_PARAMS)
+top_DEFS := -DFFTN=16
+top_DATA := twiddleRE.hex twiddleIM.hex
+
+TopLevelArty_TOP := TopLevel
+TopLevelArty_SRCS := $(FFT_SRCS) $(VENDOR_SIM)
+TopLevelArty_WARN := -Wno-UNUSED
+TopLevelArty_GFLAGS := $(ARTY_GFLAGS)
+TopLevelArty_DEFS := -DFFTN=1024
+TopLevelArty_DATA := twiddleRE1024.hex twiddleIM1024.hex inputsRE.hex inputsIM.hex
+TopLevelArty_RUN := ./obj_dir_TopLevelArty/VTopLevel +notrace
+
+topArty_TOP := top
+topArty_SRCS := $(TOP_SRCS) $(VENDOR_SIM)
+topArty_WARN := -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
+topArty_GFLAGS := $(TOP_SIM_PARAMS) $(ARTY_GFLAGS) -GinternalCount=195
+topArty_DEFS := -DFFTN=1024 -O2
+topArty_DATA := twiddleRE1024.hex twiddleIM1024.hex
+topArty_RUN := ./obj_dir_topArty/Vtop +notrace && ./obj_dir_topArty/Vtop +notrace +boost
+
+define VSIM
+$(1)_TOP ?= $(1)
+$(1)_BIN := $(BUILD)/obj_dir_$(1)/V$$($(1)_TOP)
+$$($(1)_BIN): $$($(1)_SRCS) sim/tb_$$($(1)_TOP).cpp $(TB_COMMON) Makefile | $(BUILD)
+	$$(VERILATOR) $$(WARN_FLAGS) $$($(1)_WARN) --trace --cc --exe --build -j 0 $$($(1)_SRCS) $$($(1)_GFLAGS) --top-module $$($(1)_TOP) sim/tb_$$($(1)_TOP).cpp sim/verilatorTB.cpp --Mdir $(BUILD)/obj_dir_$(1) -CFLAGS "-DVERILATOR -std=c++17 $$($(1)_DEFS)"
+.PHONY: sim_$(1) waves_$(1)
+sim_$(1): $$($(1)_BIN) $$(addprefix $(BUILD)/,$$($(1)_DATA))
+	cd $(BUILD) && $$(or $$($(1)_RUN),./obj_dir_$(1)/V$$($(1)_TOP))
+waves_$(1): sim_$(1)
+	gtkwave $(BUILD)/waveform_$$($(1)_TOP).vcd
+endef
+$(foreach unit,$(SIMS),$(eval $(call VSIM,$(unit))))
+
+.PHONY: sim_LEDDr waves_LEDDr
+sim_LEDDr: sim_ledDriver
+waves_LEDDr: waves_ledDriver
+
+$(BUILD) $(ICE40) $(ARTY) $(LEDTEST) $(FORMAL) $(CELLS):
+	mkdir -p $@
+
+$(BUILD)/twiddle%.hex: rtl/fft/twiddle%.hex | $(BUILD)
+	cp $< $@
 
-waveform_SBM16.vcd: ./obj_dir_SBM16/VSBM16
-	@./obj_dir_SBM16/VSBM16
+$(BUILD)/inputs%.hex: sim/vectors/inputs%.hex | $(BUILD)
+	cp $< $@
 
-./obj_dir_SBM16/VSBM16: .stamp.verilate_SBM16
-	@make -C obj_dir_SBM16 -f VSBM16.mk VSBM16
+$(BUILD)/twiddleRE1024.hex: scripts/twiddleGen.py | $(BUILD)
+	cd $(BUILD) && python3 $(CURDIR)/scripts/twiddleGen.py 1024
 
-.stamp.verilate_SBM16: SBM16.sv tb_SBM16.cpp $(SB_MAC16_SIM)
-	verilator $(WARN_FLAGS) --trace -cc SBM16.sv $(SB_MAC16_SIM) -GlogN=4 -GlogSize=4 --top-module SBM16 --exe tb_SBM16.cpp verilatorTB.cpp --Mdir obj_dir_SBM16 -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_SBM16
+$(BUILD)/twiddleIM1024.hex: $(BUILD)/twiddleRE1024.hex
 
-waves_SDFCell: waveform_SDFCell.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_SDFCell.vcd
+$(BUILD)/fftOutRE.hex: scripts/magGen.py $(BUILD)/inputsRE.hex $(BUILD)/inputsIM.hex $(BUILD)/twiddleRE.hex $(BUILD)/twiddleIM.hex
+	cd $(BUILD) && python3 $(CURDIR)/scripts/magGen.py
 
-sim_SDFCell: waveform_SDFCell.vcd
+$(BUILD)/fftOutIM.hex: $(BUILD)/fftOutRE.hex
 
-waveform_SDFCell.vcd: ./obj_dir_SDFCell/VSDFCell
-	@./obj_dir_SDFCell/VSDFCell
+YOSYS_DATDIR = $(shell yosys-config --datdir)
 
-./obj_dir_SDFCell/VSDFCell: .stamp.verilate_SDFCell
-	@make -C obj_dir_SDFCell -f VSDFCell.mk VSDFCell
+$(SB_MAC16_SIM): | $(CELLS)
+	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME; do echo "/* verilator lint_off $$w */"; done; awk '/^module SB_MAC16/,/^endmodule/' $(YOSYS_DATDIR)/ice40/cells_sim.v; } > $@
+	@grep -q '^endmodule' $@ || { echo "could not extract SB_MAC16 from $(YOSYS_DATDIR)/ice40/cells_sim.v (is yosys-config on PATH?)"; exit 1; }
 
-.stamp.verilate_SDFCell: $(SRCS) tb_SDFCell.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module SDFCell --exe tb_SDFCell.cpp verilatorTB.cpp --Mdir obj_dir_SDFCell -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_SDFCell
+$(DSP48E1_SIM): | $(CELLS)
+	{ for w in WIDTHEXPAND WIDTHTRUNC UNUSEDSIGNAL UNDRIVEN DECLFILENAME GENUNNAMED UNUSEDPARAM PROCASSINIT COMBDLY LATCH CASEINCOMPLETE BLKSEQ MULTIDRIVEN UNOPTFLAT WIDTH ASCRANGE SELRANGE; do echo "/* verilator lint_off $$w */"; done; awk '/^module DSP48E1/,/^endmodule/' $(YOSYS_DATDIR)/xilinx/cells_sim.v; } > $@
+	@grep -q '^endmodule' $@ || { echo "could not extract DSP48E1 from $(YOSYS_DATDIR)/xilinx/cells_sim.v (is yosys-config on PATH?)"; exit 1; }
 
-waves_TopLevel: waveform_TopLevel.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_TopLevel.vcd
+.PHONY: lint
+lint: lint_top
 
-sim_TopLevel: waveform_TopLevel.vcd
+lint_%: $(VENDOR_SIM)
+	$(VERILATOR) --lint-only $(LINT_FLAGS) -sv $(TOP_SRCS) $(VENDOR_SIM) --top-module $*
 
-waveform_TopLevel.vcd: ./obj_dir_TopLevel/VTopLevel
-	@./obj_dir_TopLevel/VTopLevel
+TESTS := $(addprefix sim_,SBM16 DSP48Mult SDFCell TopLevel adcSpi magToBin ledDriver top) lint_top
+TESTS_ALL := $(TESTS) sim_TopLevelArty sim_topArty formal_magToBin
 
-./obj_dir_TopLevel/VTopLevel: .stamp.verilate_TopLevel
-	@make -C obj_dir_TopLevel -f VTopLevel.mk VTopLevel
+define RUN_CHECKS
+	@mkdir -p $(BUILD); fail=0; \
+	for t in $(1); do \
+		log=$(BUILD)/check_$$t.log; \
+		if $(MAKE) --no-print-directory $$t > $$log 2>&1 && { case $$t in sim_*) grep -q PassedTB $$log && ! grep -q 'Failed with' $$log;; esac; }; then \
+			echo "PASS  $$t"; \
+		else \
+			echo "FAIL  $$t  (full log: $$log)"; tail -n 8 $$log | sed 's/^/      /'; fail=1; \
+		fi; \
+	done; \
+	exit $$fail
+endef
 
-.stamp.verilate_TopLevel: $(SRCS) tb_TopLevel.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module TopLevel --exe tb_TopLevel.cpp verilatorTB.cpp --Mdir obj_dir_TopLevel -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
-	@touch .stamp.verilate_TopLevel
+.PHONY: test test_all check_tools
+test: check_tools
+	$(call RUN_CHECKS,$(TESTS))
 
-waves_magToBin: waveform_magToBin.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_magToBin.vcd
+test_all: check_tools
+	$(call RUN_CHECKS,$(TESTS_ALL))
 
-sim_magToBin: waveform_magToBin.vcd
+check_tools:
+	@command -v $(VERILATOR) >/dev/null || { echo "verilator not found, need >= $(VERILATOR_MIN)"; exit 1; }
+	@v=$$($(VERILATOR) --version | awk '{print $$2}'); \
+	if [ "$$(printf '%s\n%s\n' $(VERILATOR_MIN) $$v | sort -V | head -n 1)" != "$(VERILATOR_MIN)" ]; then \
+		echo "verilator $$v is too old, need >= $(VERILATOR_MIN) (WARN_FLAGS uses -Wno-PROCASSINIT)"; exit 1; \
+	fi
+	@command -v yosys-config >/dev/null || { echo "yosys-config not found, the SB_MAC16 and DSP48E1 sim models are extracted from yosys's share directory"; exit 1; }
+	@command -v python3 >/dev/null || { echo "python3 not found, scripts/magGen.py writes the magToBin stimulus"; exit 1; }
 
-waveform_magToBin.vcd: ./obj_dir_magToBin/VmagToBin fftOutRE.hex fftOutIM.hex
-	@./obj_dir_magToBin/VmagToBin
+.PHONY: yosys_synthesize yosys_sta next_pnrRep bitstream ship_bitstream program
+yosys_synthesize: $(ICE40)/top.json
 
-./obj_dir_magToBin/VmagToBin: .stamp.verilate_magToBin
-	@make -C obj_dir_magToBin -f VmagToBin.mk VmagToBin
+$(ICE40)/top.json: $(TOP_SRCS) $(BUILD)/twiddleRE.hex $(BUILD)/twiddleIM.hex | $(ICE40)
+	cd $(BUILD) && yosys -l $(ICE40:$(BUILD)/%=%)/synth.log -p "read_verilog -sv $(addprefix ../,$(TOP_SRCS)); synth_ice40 -top top -json $(@:$(BUILD)/%=%)"
 
-.stamp.verilate_magToBin: magToBin.sv tb_magToBin.cpp
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc magToBin.sv --top-module magToBin --exe tb_magToBin.cpp verilatorTB.cpp --Mdir obj_dir_magToBin -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_magToBin
+yosys_sta: $(BUILD)/twiddleRE.hex $(BUILD)/twiddleIM.hex
+	cd $(BUILD) && yosys -p "read_verilog -sv $(addprefix ../,$(TOP_SRCS)); synth_ice40 -top top -abc9 -device u; sta"
 
-fftOutRE.hex: magGen.py inputsRE.hex inputsIM.hex twiddleRE.hex twiddleIM.hex
-	python3 magGen.py
+next_pnrRep: $(ICE40)/top.asc
 
-fftOutIM.hex: fftOutRE.hex
+$(ICE40)/top.asc: $(ICE40)/top.json boards/ice40up5k/pins.pcf
+	nextpnr-ice40 --up5k --package sg48 --json $< --pcf boards/ice40up5k/pins.pcf --asc $@ --freq 24 --report $(ICE40)/timing.json
 
-.PHONY: lint_magToBin
-lint_magToBin: magToBin.sv
-	verilator --lint-only $(WARN_FLAGS) -sv magToBin.sv --top-module magToBin
+bitstream: $(ICE40)/top.bin
 
-waves_LEDDr: waveform_LEDDr.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_LEDDr.vcd
+$(ICE40)/top.bin: $(ICE40)/top.asc
+	icepack $< $@
 
-sim_LEDDr: waveform_LEDDr.vcd
+ship_bitstream: $(ICE40)/top.bin
+	cp $< boards/ice40up5k/top.bin
 
-waveform_LEDDr.vcd: ./obj_dir_LEDDr/VledDriver
-	@./obj_dir_LEDDr/VledDriver
-
-./obj_dir_LEDDr/VledDriver: .stamp.verilate_LEDDr
-	@make -C obj_dir_LEDDr -f VledDriver.mk VledDriver
-
-.stamp.verilate_LEDDr: ledDriver.sv tb_ledDriver.cpp
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc ledDriver.sv -GreadDivCount=8 -GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3 --top-module ledDriver --exe tb_ledDriver.cpp verilatorTB.cpp --Mdir obj_dir_LEDDr -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_LEDDr
-
-.PHONY: lint_LEDDr
-lint_LEDDr: ledDriver.sv
-	verilator --lint-only $(WARN_FLAGS) -sv ledDriver.sv --top-module ledDriver
-
-waves_adcSpi: waveform_spi.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_spi.vcd
-
-sim_adcSpi: waveform_spi.vcd
-
-waveform_spi.vcd: ./obj_dir_adcSpi/VadcSpi
-	@./obj_dir_adcSpi/VadcSpi
-
-./obj_dir_adcSpi/VadcSpi: .stamp.verilate_adcSpi
-	@make -C obj_dir_adcSpi -f VadcSpi.mk VadcSpi
-
-waves_top: waveform_top.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_top.vcd
-
-sim_top: waveform_top.vcd
-
-waveform_top.vcd: ./obj_dir_top/Vtop
-	@./obj_dir_top/Vtop
-
-./obj_dir_top/Vtop: .stamp.verilate_top
-	@make -C obj_dir_top -f Vtop.mk Vtop
-
-.stamp.verilate_top: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_top -CFLAGS "-DVERILATOR -DFFTN=16 -std=c++17"
-	@touch .stamp.verilate_top
-
-.stamp.verilate_adcSpi: adcSpi.sv tb_adcSpi.cpp
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME --trace -cc adcSpi.sv --top-module adcSpi --exe tb_adcSpi.cpp verilatorTB.cpp --Mdir obj_dir_adcSpi -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_adcSpi
-
-yosys_sta:
-	yosys -p "read_verilog -sv $(TOP_SRCS); synth_ice40 -top top -abc9 -device u; sta"
-yosys_synthesize: top.json
-
-top.json: $(TOP_SRCS)
-	yosys -l synth.log -p "read_verilog -sv $(TOP_SRCS); synth_ice40 -top top -json top.json"
-
-next_pnrRep: top.asc
-
-top.asc: top.json pins.pcf
-	nextpnr-ice40 --up5k --package sg48 --json top.json --pcf pins.pcf --asc top.asc --freq 24 --report timing.json
-
-bitstream: top.bin
-
-top.bin: top.asc
-	icepack top.asc top.bin
-
-.PHONY: program
-program: top.bin
-	iceprog top.bin
-
-.PHONY: lint_top
-lint_top: $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator --lint-only $(WARN_FLAGS) -Wno-DECLFILENAME -Wno-CASEINCOMPLETE -sv $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) --top-module top
-
-waves_DSP48Mult: waveform_DSP48Mult.vcd
-	@echo
-	@echo "## WAVES ##"
-	gtkwave waveform_DSP48Mult.vcd
-
-sim_DSP48Mult: waveform_DSP48Mult.vcd
-
-waveform_DSP48Mult.vcd: ./obj_dir_DSP48Mult/VDSP48Mult
-	@./obj_dir_DSP48Mult/VDSP48Mult
-
-./obj_dir_DSP48Mult/VDSP48Mult: .stamp.verilate_DSP48Mult
-	@make -C obj_dir_DSP48Mult -f VDSP48Mult.mk VDSP48Mult
-
-.stamp.verilate_DSP48Mult: DSP48Mult.sv tb_DSP48Mult.cpp $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) --trace -cc DSP48Mult.sv $(DSP48E1_SIM) -GlogN=4 -GlogSize=4 --top-module DSP48Mult --exe tb_DSP48Mult.cpp verilatorTB.cpp --Mdir obj_dir_DSP48Mult -CFLAGS "-DVERILATOR -std=c++17"
-	@touch .stamp.verilate_DSP48Mult
-
-twiddleRE1024.hex: twiddleGen.py
-	python3 twiddleGen.py 1024
-
-twiddleIM1024.hex: twiddleRE1024.hex
-
-ARTY_FLAGS = -GN=1024 -Gxilinx=1
-
-.PHONY: sim_TopLevelArty sim_topArty
-sim_TopLevelArty: ./obj_dir_TopLevelArty/VTopLevel twiddleRE1024.hex
-	@./obj_dir_TopLevelArty/VTopLevel
-
-./obj_dir_TopLevelArty/VTopLevel: $(SRCS) tb_TopLevel.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED --trace -cc $(SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) $(ARTY_FLAGS) --top-module TopLevel --exe tb_TopLevel.cpp verilatorTB.cpp --Mdir obj_dir_TopLevelArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17"
-	@make -C obj_dir_TopLevelArty -f VTopLevel.mk VTopLevel
-
-sim_topArty: ./obj_dir_topArty/Vtop twiddleRE1024.hex
-	@./obj_dir_topArty/Vtop +notrace
-	@./obj_dir_topArty/Vtop +notrace +boost
-
-./obj_dir_topArty/Vtop: $(TOP_SRCS) tb_top.cpp $(SB_MAC16_SIM) $(DSP48E1_SIM)
-	verilator $(WARN_FLAGS) -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE --trace -cc $(TOP_SRCS) $(SB_MAC16_SIM) $(DSP48E1_SIM) -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0 $(ARTY_FLAGS) -GinternalCount=195 --top-module top --exe tb_top.cpp verilatorTB.cpp --Mdir obj_dir_topArty -CFLAGS "-DVERILATOR -DFFTN=1024 -std=c++17 -O2"
-	@make -C obj_dir_topArty -f Vtop.mk Vtop
+program: $(ICE40)/top.bin
+	iceprog $<
 
 .PHONY: formal_magToBin
-formal_magToBin: magToBin.sv formal_magToBin.sv
-	mkdir -p obj_dir_formal
-	yosys -q -p "read_verilog -sv -formal magToBin.sv formal_magToBin.sv; prep -top formal_magToBin; flatten; cutpoint w:dut.magSq; connect -set magSqTap dut.magSq; chformal -lower; async2sync; dffunmap; write_smt2 -wires obj_dir_formal/magToBin.smt2" 2>/dev/null
-	yosys-smtbmc -s z3 -t 4 --dump-vcd obj_dir_formal/cex_magToBin.vcd obj_dir_formal/magToBin.smt2
-	yosys-smtbmc -s z3 -i -t 4 obj_dir_formal/magToBin.smt2
+formal_magToBin: rtl/display/magToBin.sv formal/formal_magToBin.sv | $(FORMAL)
+	yosys -q -p "logger -nowarn magSqTap; read_verilog -sv -formal rtl/display/magToBin.sv formal/formal_magToBin.sv; prep -top formal_magToBin; flatten; cutpoint w:dut.magSq; connect -set magSqTap dut.magSq; chformal -lower; async2sync; dffunmap; write_smt2 -wires $(FORMAL)/magToBin.smt2"
+	yosys-smtbmc -s z3 -t 4 --dump-vcd $(FORMAL)/cex_magToBin.vcd $(FORMAL)/magToBin.smt2
+	yosys-smtbmc -s z3 -i -t 4 $(FORMAL)/magToBin.smt2
 
-ARTY_PART = xc7a100tcsg324-1
-ARTY_CHIPDB = OpenXC7_BlinkTest/chipdb/$(ARTY_PART).bin
+ARTY_PART := xc7a100tcsg324-1
+ARTY_PARAMS := -chparam N 1024 -chparam xilinx 1 -chparam internalCount 195
+CHIPDB_DIR ?= boards/arty_a7/chipdb
+ARTY_CHIPDB := $(CHIPDB_DIR)/$(ARTY_PART).bin
+need = $(if $($(1)),,$(error $(1) is not set, see boards/arty_a7/openxc7_blink/README.md))
 
 $(ARTY_CHIPDB):
+	$(call need,NEXTPNR_DIR)
 	mkdir -p $(@D)
 	pypy3 $(NEXTPNR_DIR)/xilinx/python/bbaexport.py --device $(ARTY_PART) --bba $(@:.bin=.bba)
 	bbasm -l $(@:.bin=.bba) $@
 
 .PHONY: arty_synthesize arty_pnr arty_bitstream arty_program
-arty_synthesize: topArty.json
-arty_pnr: topArty.fasm
-arty_bitstream: topArty.bit
+arty_synthesize: $(ARTY)/top.json
+arty_pnr: $(ARTY)/top.fasm
+arty_bitstream: $(ARTY)/top.bit
 
-topArty.json: $(TOP_SRCS) twiddleRE1024.hex
-	yosys -q -l synthArty.log -p "read_verilog -sv -defer -DARTY $(TOP_SRCS); hierarchy -top top -chparam N 1024 -chparam xilinx 1 -chparam internalCount 195; synth_xilinx -flatten -abc9 -nobram -arch xc7 -top top; write_json $@"
+$(ARTY)/top.json: $(TOP_SRCS) $(BUILD)/twiddleRE1024.hex $(BUILD)/twiddleIM1024.hex | $(ARTY)
+	cd $(BUILD) && yosys -q -l $(ARTY:$(BUILD)/%=%)/synth.log -p "read_verilog -sv -defer -DARTY $(addprefix ../,$(TOP_SRCS)); hierarchy -top top $(ARTY_PARAMS); synth_xilinx -flatten -abc9 -nobram -arch xc7 -top top; write_json $(@:$(BUILD)/%=%)"
 
-topArty.fasm: topArty.json arty.xdc $(ARTY_CHIPDB)
-	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc arty.xdc --json topArty.json --fasm $@ --freq 25
+$(ARTY)/top.fasm: $(ARTY)/top.json boards/arty_a7/arty.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc boards/arty_a7/arty.xdc --json $< --fasm $@ --freq 25
 
-topArty.frames: topArty.fasm
+arty_program: $(ARTY)/top.bit
+	openFPGALoader -b arty_a7_100t $<
+
+%.frames: %.fasm
+	$(call need,DB_DIR)
 	fasm2frames --part $(ARTY_PART) --db-root $(DB_DIR)/artix7 $< > $@.tmp
 	mv $@.tmp $@
 
-topArty.bit: topArty.frames
+%.bit: %.frames
+	$(call need,DB_DIR)
 	xc7frames2bit --part_file $(DB_DIR)/artix7/$(ARTY_PART)/part.yaml --part_name $(ARTY_PART) --frm_file $< --output_file $@
-
-arty_program: topArty.bit
-	openFPGALoader -b arty_a7_100t $<
-
-LED_TEST_DIR = obj_dir_ledTest
 
 .PHONY: led_test led_test_bitstream
-led_test_bitstream: $(LED_TEST_DIR)/ledTest.bit
+led_test_bitstream: $(LEDTEST)/ledTest.bit
 
-$(LED_TEST_DIR)/ledTest.xdc: arty.xdc
-	mkdir -p $(@D)
+$(LEDTEST)/ledTest.xdc: boards/arty_a7/arty.xdc | $(LEDTEST)
 	grep -E 'clk100|adcCs|adcSclk|rowOut|colOut' $< > $@
 
-$(LED_TEST_DIR)/ledTest.json: ledTest.sv
-	mkdir -p $(@D)
-	yosys -q -l $(LED_TEST_DIR)/synth.log -p "read_verilog -sv $<; synth_xilinx -flatten -abc9 -nobram -arch xc7 -top ledTest; write_json $@"
+$(LEDTEST)/ledTest.json: boards/arty_a7/ledTest.sv | $(LEDTEST)
+	yosys -q -l $(LEDTEST)/synth.log -p "read_verilog -sv $<; synth_xilinx -flatten -abc9 -nobram -arch xc7 -top ledTest; write_json $@"
 
-$(LED_TEST_DIR)/ledTest.fasm: $(LED_TEST_DIR)/ledTest.json $(LED_TEST_DIR)/ledTest.xdc $(ARTY_CHIPDB)
-	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc $(LED_TEST_DIR)/ledTest.xdc --json $< --fasm $@ --freq 100
+$(LEDTEST)/ledTest.fasm: $(LEDTEST)/ledTest.json $(LEDTEST)/ledTest.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc $(LEDTEST)/ledTest.xdc --json $< --fasm $@ --freq 100
 
-$(LED_TEST_DIR)/ledTest.frames: $(LED_TEST_DIR)/ledTest.fasm
-	fasm2frames --part $(ARTY_PART) --db-root $(DB_DIR)/artix7 $< > $@.tmp
-	mv $@.tmp $@
-
-$(LED_TEST_DIR)/ledTest.bit: $(LED_TEST_DIR)/ledTest.frames
-	xc7frames2bit --part_file $(DB_DIR)/artix7/$(ARTY_PART)/part.yaml --part_name $(ARTY_PART) --frm_file $< --output_file $@
-
-led_test: $(LED_TEST_DIR)/ledTest.bit
+led_test: $(LEDTEST)/ledTest.bit
 	openFPGALoader -b arty_a7_100t $<
+
+.PHONY: clean help
+clean:
+	rm -rf $(BUILD)
+
+help:
+	@echo "Everything is built under $(BUILD)/. Run make from the repo root."
+	@echo
+	@echo "Verification"
+	@echo "  make test                  every unit sim, sim_top and lint_top, one PASS/FAIL line each (the regression)"
+	@echo "  make test_all              test, plus the N=1024 Arty sims and formal_magToBin"
+	@echo "  make sim_<unit>            build if needed, then always run; prints PassedTB or 'Failed with N errors'"
+	@echo "                             units: $(SIMS)"
+	@echo "  make waves_<unit>          sim_<unit>, then gtkwave $(BUILD)/waveform_<module>.vcd"
+	@echo "  make lint_<module>         verilator lint with LINT_FLAGS, e.g. lint_top, lint_ledDriver"
+	@echo "  make formal_magToBin       BMC and induction proof of the magToBin square root (yosys-smtbmc, z3)"
+	@echo "  make check_tools           confirm verilator >= $(VERILATOR_MIN), yosys-config and python3"
+	@echo
+	@echo "iCE40UP5K"
+	@echo "  make yosys_synthesize      $(ICE40)/top.json and synth.log"
+	@echo "  make next_pnrRep           $(ICE40)/top.asc and timing.json at 24 MHz"
+	@echo "  make bitstream             $(ICE40)/top.bin"
+	@echo "  make program               iceprog $(ICE40)/top.bin"
+	@echo "  make ship_bitstream        copy $(ICE40)/top.bin over the tracked boards/ice40up5k/top.bin"
+	@echo "  iceprog boards/ice40up5k/top.bin flashes the shipped bitstream without building anything"
+	@echo
+	@echo "Arty A7-100T (openXC7, needs NEXTPNR_DIR and DB_DIR exported)"
+	@echo "  make arty_bitstream        $(ARTY)/top.bit (N=1024)"
+	@echo "  make arty_program          openFPGALoader to SRAM"
+	@echo "  make led_test              build and flash boards/arty_a7/ledTest.sv"
+	@echo
+	@echo "  make clean                 rm -rf $(BUILD)"

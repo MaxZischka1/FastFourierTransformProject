@@ -34,14 +34,15 @@ template <typename TB1, typename TV1>
 int finish(TB1 *tb, TV1 *tfp){
     tb->final();
     tfp->close();
-    if(tb_called && error_count==0){
+    bool passed = tb_called && error_count == 0;
+    if(passed){
         printf("PassedTB\n");
     }else{
         printf("Failed with %d errors\n", error_count);
     }
     delete tb;
     delete tfp;
-    return (error_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 #endif
