@@ -45,12 +45,12 @@ A pass prints `PassedTB`.
 
 ## 2. Build the chip database (one time only)
 
-This step takes a few minutes. You only need to run it again if you change the part.
+This step takes a few minutes. You only need to run it again if you change the part. The database goes in `boards/arty_a7/chipdb/`, which the main Makefile uses too, so it is built only once. From the repo root, `make boards/arty_a7/chipdb/xc7a100tcsg324-1.bin` does the same thing.
 
 ```sh
-mkdir -p chipdb
-pypy3 $NEXTPNR_DIR/xilinx/python/bbaexport.py --device xc7a100tcsg324-1 --bba chipdb/xc7a100tcsg324-1.bba
-bbasm -l chipdb/xc7a100tcsg324-1.bba chipdb/xc7a100tcsg324-1.bin
+mkdir -p ../chipdb
+pypy3 $NEXTPNR_DIR/xilinx/python/bbaexport.py --device xc7a100tcsg324-1 --bba ../chipdb/xc7a100tcsg324-1.bba
+bbasm -l ../chipdb/xc7a100tcsg324-1.bba ../chipdb/xc7a100tcsg324-1.bin
 ```
 
 ## 3. Synthesize
@@ -64,7 +64,7 @@ The result should be 2 IBUF, 1 LUT2 and 1 OBUF.
 ## 4. Place and route
 
 ```sh
-nextpnr-xilinx --chipdb chipdb/xc7a100tcsg324-1.bin --xdc top.xdc --json top.json --write-fasm top.fasm
+nextpnr-xilinx --chipdb ../chipdb/xc7a100tcsg324-1.bin --xdc top.xdc --json top.json --write-fasm top.fasm
 ```
 
 ## 5. Generate the bitstream

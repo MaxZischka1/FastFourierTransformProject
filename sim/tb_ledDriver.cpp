@@ -293,7 +293,7 @@ class LDmonOut{
 int main(int argc, char** argv){
     VledDriver *tb = new VledDriver;
     VerilatedVcdC *tfp = new VerilatedVcdC;
-    setup(tb, tfp, argc, argv, "waveform_LEDDr.vcd");
+    setup(tb, tfp, argc, argv, "waveform_ledDriver.vcd");
     formatCtrl();
     LDTxIn *tx;
     std::deque<LDTxIn*> in = TxLDGen();

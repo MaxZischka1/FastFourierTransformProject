@@ -153,7 +153,7 @@ class ADCmonOut{
 int main(int argc, char** argv){
     VadcSpi *tb = new VadcSpi;
     VerilatedVcdC *tfp = new VerilatedVcdC;
-    setup(tb, tfp, argc, argv, "waveform_spi.vcd");
+    setup(tb, tfp, argc, argv, "waveform_adcSpi.vcd");
     if(main_cycles != (int)resetN.size() || main_cycles != (int)startTrans.size()) std::cout << "inputs don't match time *ERROR*" << std::endl;
     ADCTxIn *tx;
     std::deque<ADCTxIn*> in = genTx();
