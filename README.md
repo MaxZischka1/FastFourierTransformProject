@@ -15,6 +15,14 @@ Board setup:
 
 <img width="1932" height="1933" alt="d4bcff0e-2ac7-4c49-a855-90eca75db59b" src="https://github.com/user-attachments/assets/0ee0878f-e3e5-4d81-acd6-1174fde27027" />
 
+## Arty A7 in action
+
+The Arty A7-100T build (N=1024, octave bands) listening through a MAX9814 microphone and a band-pass filter:
+
+![Arty A7 build: FPGA board, 8x8 LED matrix, band-pass filter and MAX9814 microphone, each labeled](docs/media/arty-build-labeled.jpg)
+
+[Demo video with frequencies in Hz](docs/media/arty-fft-demo.mp4)
+
 ## Quick start
 
 You need Verilator 5.038 or newer, a recent Yosys (0.33 is too old) with `yosys-config`, and python3. `make check_tools` checks them.
