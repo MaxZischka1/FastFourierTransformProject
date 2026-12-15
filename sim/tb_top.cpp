@@ -11,8 +11,10 @@
 #include <verilated_vcd_c.h>
 #include <Vtop.h>
 
+
 bool tb_called = false;
 bool boost = false;
+bool hann = true;
 
 int sclkPeriod = FFTN == 16 ? 187 : 195;
 int framePeriods = 16;   //sclk periods adcSpi spends on one sample
@@ -74,7 +76,8 @@ void ValToOutput(std::vector<int> vals, std::vector<int16_t> &re, std::vector<in
     re.resize(n);
     im.resize(n);
     for(int s = 0; s < n; s++){
-        re[s] = (int16_t)((vals[s] - 0x800) * (boost ? 8 : 1));
+        int winCos = s < n/2 ? wRe[s] : -wRe[s - n/2];
+        re[s] = (int16_t)(((vals[s] - 0x800) * (hann ? (32767 - winCos) >> 1 : 32768)) >> (boost ? 12 : 15));
         im[s] = 0;
     }
     for(int i = n; i >= 2; i /= 2){
@@ -111,10 +114,9 @@ uint8_t OutputToBin(int16_t re, int16_t im){
     return mag >= 2048 ? 0xFF : (uint8_t)((int)mag >> 4);
 }
 
-int energyToLevel(uint64_t energy){
-    int bits = 0;
-    while(energy >> bits) bits++;
-    return bits == 0 ? 0 : std::min(8, (bits - 1)/2 + 1);
+int peakToLeds(int peak){
+    int floorLevel = boost ? 13 : 1;
+    return peak <= floorLevel ? 0 : std::min(8, (peak - floorLevel + 1) / 2);
 }
 
 int bitReverse(int bin){
@@ -130,15 +132,15 @@ std::vector<uint8_t> frameRows(std::vector<int> vals){
     ValToOutput(vals, re, im);
     std::vector<uint8_t> rows;
     for(size_t c = 0; c < held.size(); c++){
-        int lo = FFTN < 512 ? c*FFTN/16 + 1 : c < 6 ? (FFTN >> 8) << c : c == 6 ? FFTN/4 : FFTN*45/128;
-        int hi = FFTN < 512 ? (int)(c+1)*FFTN/16 : c < 6 ? 2*lo - 1 : c == 6 ? FFTN*45/128 - 1 : FFTN/2 - 1;
-        uint64_t energy = 0;
+        std::vector<int> edges{64, 78, 96, 117, 143, 175, 214, 262, 320};
+        int lo = FFTN < 512 ? c*FFTN/16 + 1 : FFTN*edges[c]/1024;
+        int hi = FFTN < 512 ? (int)(c+1)*FFTN/16 : FFTN*edges[c + 1]/1024 - 1;
+        int peak = 0;
         for(int bin = lo; bin <= hi; bin++){
             int slot = bitReverse(bin);
-            uint64_t mag = OutputToBin(re[slot], im[slot]);
-            energy += mag*mag;
+            peak = std::max(peak, (int)OutputToBin(re[slot], im[slot]));
         }
-        held[c] = energyToLevel(energy);
+        held[c] = peakToLeds(peak);
         rows.push_back((uint8_t)(0xFF >> (8 - held[c])));
     }
     return rows;
@@ -265,6 +267,7 @@ class TopDrive{
             dut->resetN = tx->resetN;
             dut->startTrans = tx->startTrans;
             dut->boost = boost;
+            dut->hann = hann;
             delete tx;
         }
 };
@@ -334,6 +337,7 @@ int main(int argc, char** argv){
         }
     }
     boost = std::string(Verilated::commandArgsPlusMatch("boost")) == "+boost";
+    hann = std::string(Verilated::commandArgsPlusMatch("nohann")) != "+nohann";
     if(boost){
         for(int &sample : samples) sample = 0x800 + (sample - 0x800)/8;
     }

@@ -10,8 +10,7 @@
 
 bool tb_called = false;
 int decayDiv = 40;
-int peakDiv = 300;
-int peakHold = 3;
+int floorLevel = 3;
 
 std::vector<uint8_t> magStim = {
     0x00, 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02,
@@ -67,11 +66,14 @@ class LDTxOut{
         int tick;
 };
 
-uint8_t model(uint8_t mag){
-    int level = 0;
-    while(mag >> level) level++;
-    return (uint8_t)(0xFF >> (8 - level));
+int ledsOf(int level){
+    return level <= floorLevel ? 0 : std::min(8, (level - floorLevel + 1) / 2);
 }
+
+uint8_t model(uint8_t mag){
+    return (uint8_t)(0xFF >> (8 - ledsOf(mag)));
+}
+
 
 std::deque<LDTxIn*> TxLDGen(){
     std::deque<LDTxIn*> seq;
@@ -103,6 +105,7 @@ class LDDrive{
             dut->magIn = tx->magIn;
             dut->validI = tx->validI;
             dut->reset = tx->reset;
+            dut->floorLevel = floorLevel;
             delete tx;
         }
 };
@@ -157,29 +160,19 @@ class LDScb{
 };
 
 
-int fineLevel(uint32_t energy){
-    int fine = 0;
-    for(int k = 0; k < 32; k++){
-        if(energy >> k & 1) fine = std::min(31, 2*k + (k > 0 ? (int)(energy >> (k - 1) & 1) : 0) + 1);
-    }
-    return fine;
-}
-
 class LDDynModel{
     private:
-        int target[8] = {}, shown[8] = {}, peak[8] = {}, peakTimer[8] = {};
-        uint32_t energy[8] = {};
-        int sampleIndex = 0, clocks = 0, lastChange = 0, rowsChecked = 0, decayStepsSeen = 0, peakDotsSeen = 0;
-        int led(int c){ return (shown[c] + 3) >> 2; }
+        int target[8] = {}, shown[8] = {};
+        int peak[8] = {};
+        int sampleIndex = 0, clocks = 0, lastChange = 0, rowsChecked = 0, decayStepsSeen = 0, bigStepsSeen = 0;
+        int led(int c){ return ledsOf(shown[c]); }
     public:
         void step(LDTxIn *tx){
             int t = tx->tick;
             if(!tx->reset){ *this = LDDynModel(); return; }
-            int prevShown[8], prevPeak[8];
+            int prevShown[8];
             std::copy(shown, shown + 8, prevShown);
-            std::copy(peak, peak + 8, prevPeak);
             bool decayTick = clocks % decayDiv == decayDiv - 1;
-            bool peakTick = clocks % peakDiv == peakDiv - 1;
             clocks++;
             bool frameEnd = false;
             if(tx->validI){
@@ -187,30 +180,22 @@ class LDDynModel{
                 sampleIndex = (sampleIndex + 1) % (int)magStim.size();
                 frameEnd = slot == (int)magStim.size() - 1;
                 for(size_t c = 0; c < bitRevIndex.size(); c++){
-                    if(slot == bitRevIndex[c]) energy[c] += tx->magIn * tx->magIn;
+                    if(slot == bitRevIndex[c]) peak[c] = std::max(peak[c], (int)tx->magIn);
                 }
             }
             for(int c = 0; c < 8; c++){
                 int newShown = shown[c];
-                if(decayTick && shown[c] > target[c]) newShown = shown[c] - 1;
+                if(decayTick && shown[c] > target[c]) newShown = std::max(target[c], shown[c] - 1 - shown[c]/4);
                 if(frameEnd){
-                    target[c] = fineLevel(energy[c]);
+                    target[c] = peak[c];
                     newShown = std::max(shown[c], target[c]);
                 }
-                int newPeak = peak[c];
-                if(led(c) > peak[c]){
-                    newPeak = led(c);
-                    peakTimer[c] = peakHold;
-                } else if(peakTick){
-                    if(peakTimer[c] != 0) peakTimer[c]--;
-                    else if(peak[c] > led(c)) newPeak = peak[c] - 1;
-                }
                 if(newShown < shown[c]) decayStepsSeen++;
+                if(newShown < shown[c] - 1) bigStepsSeen++;
                 shown[c] = newShown;
-                peak[c] = newPeak;
             }
-            if(frameEnd) std::fill(energy, energy + 8, 0);
-            if(!std::equal(shown, shown + 8, prevShown) || !std::equal(peak, peak + 8, prevPeak)) lastChange = t;
+            if(frameEnd) std::fill(peak, peak + 8, 0);
+            if(!std::equal(shown, shown + 8, prevShown)) lastChange = t;
         }
 
         void checkRow(LDTxOut *tx){
@@ -219,8 +204,7 @@ class LDDynModel{
             while(!(tx->rowOut >> r & 1)) r++;
             uint8_t expCol = 0;
             for(int c = 0; c < 8; c++){
-                if(led(c) > r || peak[c] == r + 1) expCol |= 1 << c;
-                if(peak[c] == r + 1 && led(c) < r) peakDotsSeen++;
+                if(led(c) > r) expCol |= 1 << c;
             }
             rowsChecked++;
             if(tx->colOut != expCol){
@@ -231,9 +215,9 @@ class LDDynModel{
         }
 
         void report(){
-            std::cout << "dynamic rows checked " << rowsChecked << ", decay steps " << decayStepsSeen << ", detached peak dots " << peakDotsSeen << std::endl;
-            if(rowsChecked < 200 || decayStepsSeen == 0 || peakDotsSeen == 0){
-                std::cout << "dynamic check did not exercise decay and peak hold *ERROR*" << std::endl;
+            std::cout << "dynamic rows checked " << rowsChecked << ", decay steps " << decayStepsSeen << ", multi-level steps " << bigStepsSeen << std::endl;
+            if(rowsChecked < 200 || decayStepsSeen == 0 || bigStepsSeen == 0){
+                std::cout << "dynamic check did not exercise the level-dependent decay *ERROR*" << std::endl;
                 error_count++;
             }
         }

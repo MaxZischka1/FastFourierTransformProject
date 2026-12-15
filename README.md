@@ -1,11 +1,11 @@
 # FFT spectrum analyzer on an FPGA
 
-A streaming FFT spectrum analyzer in SystemVerilog. An MCP3201 ADC is read over SPI at 8 kSPS. Every N samples go through a single-path delay-feedback (SDF) radix-2 FFT, and the spectrum is shown as eight bars on an 8x8 LED matrix: 6 dB per LED, with a smooth decay and a peak-hold dot.
+A streaming FFT spectrum analyzer in SystemVerilog. An MCP3201 ADC is read over SPI at 8 kSPS. Every N samples go through a single-path delay-feedback (SDF) radix-2 FFT (with an optional Hann window), and the spectrum is shown as eight bars on an 8x8 LED matrix: each bar follows the loudest bin in its band, linear in amplitude above a noise floor, with a smooth decay.
 
 | Board | N | Columns | Clock | Toolchain |
 |---|---|---|---|---|
 | iCE40UP5K | 16 | bins 1 to 8, 500 Hz to 4 kHz, one bin each | 24 MHz (internal HFOSC / 2) | yosys, nextpnr-ice40, icepack |
-| Arty A7-100T | 1024 | octave bands, 31 Hz to 4 kHz | 25 MHz | yosys, nextpnr-xilinx (openXC7) |
+| Arty A7-100T | 1024 | log-spaced bands, 500 Hz to 2.5 kHz | 25 MHz | yosys, nextpnr-xilinx (openXC7) |
 
 Video:
 
@@ -17,7 +17,7 @@ Board setup:
 
 ## Arty A7 in action
 
-The Arty A7-100T build (N=1024, octave bands) listening through a MAX9814 microphone and a band-pass filter:
+The Arty A7-100T build (N=1024) listening through a MAX9814 microphone and a band-pass filter:
 
 ![Arty A7 build: FPGA board, 8x8 LED matrix, band-pass filter and MAX9814 microphone, each labeled](docs/media/arty-build-labeled.jpg)
 
@@ -43,7 +43,7 @@ To flash the shipped bitstream without building anything, run `iceprog boards/ic
 adcSpi -> fifo (burst of N) -> TopLevel (log2 N SDF stages) -> magToBin -> ledDriver -> 8x8 LEDs
 ```
 
-The MCP3201 is read at 8 kSPS (24 MHz / 187 / 16). The frame buffer collects N samples and bursts them into the FFT on consecutive clocks. On the iCE40 build, bins 1 to 8 (500 Hz to 4 kHz) are shown as one column each. Each LED in a column is 6 dB (4x the energy) above the one below it. Internally every column keeps a level in 1.5 dB steps, four per LED. A new FFT frame raises a bar immediately. A free-running timer (`decayDiv` clocks per step, independent of the FFT frame rate) then glides it down to the level of the latest frame, which keeps the motion smooth on camera even at N=1024, where frames arrive every 128 ms. A peak-hold dot stays at the highest LED for `peakHold` ticks of `peakDiv` clocks, then falls one LED per tick. The display is scanned one row at a time at `readDivCount` clocks per row (2048 by default, about 1.5 kHz refresh, so a camera exposure sees many whole scans). At the start of each row everything is switched off for readDivCount/16 + 1 clocks, so the 2N3904 column drivers can turn off fully and the previous row doesn't ghost.
+The MCP3201 is read at 8 kSPS (24 MHz / 187 / 16). The frame buffer collects N samples and bursts them into the FFT on consecutive clocks, optionally through a periodic Hann window (SW2 on the Arty, always on for the iCE40). On the iCE40 build, bins 1 to 8 (500 Hz to 4 kHz) are shown as one column each. On the Arty, the 8 columns are log-spaced bands from 500 Hz to 2.5 kHz, and each column takes the loudest single bin in its band, so wide bands don't collect more noise than narrow ones. That level is linear in magnitude: nothing lights at or below a noise floor (`floorLevel`, raised with boost), and above it each LED is `stepsPerLed = 2` magnitude counts. A new FFT frame raises a bar immediately. A free-running timer (`decayDiv` clocks per tick, independent of the FFT frame rate) then glides it down to the latest frame's level, dropping by 1 + level/4 each tick, so tall bars fall fast while the bottom LEDs linger. The display is scanned one row at a time at `readDivCount` clocks per row (2048 by default, about 1.5 kHz refresh, so a camera exposure sees many whole scans). At the start of each row everything is switched off for readDivCount/16 + 1 clocks, so the 2N3904 column drivers can turn off fully and the previous row doesn't ghost.
 
 The FFT delay lines don't reset their data registers, only their valid bits, which lets synthesis map them onto shift-register primitives (SRLs). At N=1024 on the Arty this takes the design from 28,415 to 2,841 flip-flops.
 

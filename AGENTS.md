@@ -12,7 +12,7 @@ rtl/frontend/         adcSpi.sv (MCP3201 SPI master), fifo.sv (frame buffer, bur
 rtl/fft/              TopLevel.sv (the FFT), SDFCell*.sv, DelayLine.sv, dataAdder.sv, MUX2.sv, Cell1BFU.sv, twiddle{RE,IM}.hex
 rtl/fft/ice40/        SBM16.sv (twiddle multiply on 4 SB_MAC16)
 rtl/fft/xilinx/       DSP48Mult.sv (twiddle multiply on 4 DSP48E1)
-rtl/display/          magToBin.sv (|X|/16), ledDriver.sv (bars, decay, peak hold, row scan)
+rtl/display/          magToBin.sv (|X|/16), ledDriver.sv (bars, decay, row scan)
 sim/                  tb_<module>.cpp per unit, verilatorTB.{h,cpp} harness, vectors/inputs{RE,IM}.hex
 formal/               formal_magToBin.sv (BMC and induction proof of the magToBin root, run with yosys-smtbmc)
 scripts/              twiddleGen.py, inputsGen.py, magGen.py (golden fftOut*.hex for tb_magToBin)
@@ -30,7 +30,7 @@ adcSpi -> fifo (burst of N) -> TopLevel (log2 N SDF stages) -> magToBin -> ledDr
 
 | File | Role |
 |---|---|
-| `rtl/top.sv` | Board top. On iCE40 it makes `clk` with `SB_HFOSC` (48 MHz / 2 = 24 MHz). Under `VERILATOR`, `clk` is a port. It also holds the 2FF synchronizers for `resetN`, `startTrans` and `boost`. |
+| `rtl/top.sv` | Board top. On iCE40 it makes `clk` with `SB_HFOSC` (48 MHz / 2 = 24 MHz). Under `VERILATOR`, `clk` is a port. It also holds the 2FF synchronizers for `resetN`, `startTrans`, `boost` and `hann`, and the optional Hann window in front of the FFT. `-DADC_TEST` replaces `adcSpi` with an internal test tone, and `-DADC_RAW` adds a UART tap (1 Mbaud) of the raw SPI bits, read by `scripts/adcRead.py`. |
 | `rtl/frontend/adcSpi.sv` | MCP3201 SPI master FSM. Each conversion is 16 sclk periods of `internalCount = 187` clocks, which gives 8 kSPS at 24 MHz. |
 | `rtl/frontend/fifo.sv` | Collects N samples, then bursts them out with `valid` held high for N back-to-back clocks. |
 | `rtl/fft/TopLevel.sv` | The FFT: `SDFCell` size N, N/2, ... 4, then `SDFCell0` size 2. Output is bit-reversed. |
@@ -39,7 +39,7 @@ adcSpi -> fifo (burst of N) -> TopLevel (log2 N SDF stages) -> magToBin -> ledDr
 | `rtl/fft/xilinx/DSP48Mult.sv` | The same multiply on 4 `DSP48E1`, selected by `xilinx=1`. It loads `twiddleRE<N>.hex` when N > 16. |
 | `rtl/fft/Cell1BFU.sv` | The size-4 stage's multiply by `-j`, with no DSP. |
 | `rtl/display/magToBin.sv` | Exact magnitude `sqrt(re² + im²)` (12-bit squares, 2-stage integer square root) in a 5-clock pipeline. Outputs `|X|/16`, saturating to `0xFF` at `|X| >= 2048`. |
-| `rtl/display/ledDriver.sv` | Audio bars: sums `magIn²` per column over a frame, then shows `log2(energy)/2 + 1` LEDs (6 dB per LED, max 8). Each column keeps a 5-bit level in 1.5 dB steps (LEDs = `(level+3)>>2`): attack is instant at frame end, then a `decayDiv` timer glides it down to the latest frame's level, and a peak-hold dot (`peakDiv`, `peakHold`) falls one LED per tick. Columns are octave bands for N >= 512 (at N=1024: bins 4-7, 8-15, ..., 128-255, then the top octave split into 256-359 and 360-511, i.e. 31 Hz to 4 kHz), and N/16 linear bins otherwise (one bin each at N=16). Scans the rows (one-hot `rowOut`, `colOut` selects the lit columns) using a `readDivCount` divider and blanks between rows. |
+| `rtl/display/ledDriver.sv` | Audio bars, linear in amplitude: each column keeps the largest `magIn` of its bins over a frame (its loudest single bin, so wide bands don't collect more noise than narrow ones) and shows `ceil((level - floorLevel) / stepsPerLed)` LEDs, max 8 (`stepsPerLed = 2` magnitude counts per LED; `floorLevel` comes from `rtl/top.sv`: 1, or 13 with boost since boost is 8x, so the quiet noise floor stays dark): attack is instant at frame end, then every `decayDiv` tick it drops by `1 + level/4` steps (never below the latest frame's level), so high bars fall faster than low ones. Columns are log-spaced bands (each about 29% wider than the last) for N >= 512 (edges at N*{64,78,96,117,143,175,214,262,320}/1024, i.e. 500 Hz to 2.5 kHz at 8 kSPS), and N/16 linear bins otherwise (one bin each at N=16). Scans the rows (one-hot `rowOut`, `colOut` selects the lit columns) using a `readDivCount` divider and blanks between rows. |
 | `scripts/*Gen.py` | `twiddleGen.py` writes the N=1024 twiddle ROM (not the tracked N=16 one, see `rtl/fft/AGENTS.md`), `inputsGen.py` writes test stimulus, and `magGen.py` writes the golden `fftOut*.hex` file for `tb_magToBin`. They write into the current directory. Dependencies are in `scripts/requirements.txt`. |
 | `sim/verilatorTB.{h,cpp}` | Shared TB harness (`tick`, `setup`, `finish`). A TB passes when it prints `PassedTB` and exits 0. |
 
@@ -63,6 +63,8 @@ make ship_bitstream     # copy build/ice40/top.bin over the tracked boards/ice40
 make arty_bitstream     # -> build/arty/top.bit (Arty A7-100T, N=1024, openXC7)
 make arty_program       # openFPGALoader to SRAM
 make led_test           # build + flash boards/arty_a7/ledTest.sv (walking dot, all on, staircase)
+make adc_test           # Arty build with an internal test tone in place of the ADC
+make adc_raw            # Arty raw SPI tap over UART, then scripts/adcRead.py prints the ADC readings
 make clean              # rm -rf build
 ```
 
@@ -84,10 +86,10 @@ Every tool runs with `build/` as its working directory. The Makefile copies or g
 - **The FFT needs contiguous `valid`.** Anything that feeds `TopLevel` must burst N samples on consecutive clocks. `magToBin` and `ledDriver` can handle gaps. Every block finds its place in the frame by counting `valid` since reset, so a single dropped pulse misaligns the display until reset. Details are in `rtl/fft/AGENTS.md`.
 - **`SBM16` is DSP-only.** It instantiates `SB_MAC16` directly. For simulation, the Makefile awk-extracts yosys's model into `build/cells/SB_MAC16.v` (`$(SB_MAC16_SIM)`). Any Verilator target that includes `SBM16.sv` must list `$(SB_MAC16_SIM)` in its `_SRCS`. **Never pass it to yosys**, because a user-defined `SB_MAC16` would override the primitive.
 - **The iCE40 build only works at N=16.** `SBM16` always loads the 16-point `twiddleRE.hex`, and N=32 would need 12 DSPs out of 8. See `docs/review.md` §1.4.
-- **Testbenches model the RTL exactly.** `sim/tb_top.cpp` re-implements the gain chain (`OutputToBin`, `energyToLevel`, the band energy in `frameRows`) and the MCP3201 framing. If you change scaling, slicing, banding or SPI timing, change the TB too. The full list is in `sim/AGENTS.md`.
+- **Testbenches model the RTL exactly.** `sim/tb_top.cpp` re-implements the gain chain (the Hann window in `ValToOutput`, `OutputToBin`, `peakToLeds`, the per-column loudest bin in `frameRows`) and the MCP3201 framing. If you change scaling, slicing, banding or SPI timing, change the TB too. The full list is in `sim/AGENTS.md`.
 - **ADC framing** (MCP3201 datasheet): after CS falls there is one idle arm period, then 2 sample clocks, a null bit, and B11..B0 MSB-first. Each period lasts 187 clocks. TB streams send 4 zero periods followed by 12 data bits per sample.
-- **Input conditioning** is in `rtl/top.sv`: `~fifoOut[11]` converts offset binary to two's complement, sign-extended to 16 bits (shifted left 3 when `boost` is high).
-- **Sim parameter overrides live in the Makefile**, in the per-unit `<unit>_GFLAGS` blocks: `TOP_SIM_PARAMS = -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0` for top, so the display settles to exactly each frame before it is checked, and `-GreadDivCount=8 -GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3` for ledDriver, whose TB models decay and peak. The TBs hard-code the same numbers, so keep them in sync.
+- **Input conditioning** is in `rtl/top.sv`: `~fifoOut[11]` converts offset binary to two's complement, then, while `hann` is high, a periodic Hann window multiplies each sample by `(32767 - cos(2*pi*n/N)) >> 1` (Q0.15, built from the `twiddleRE` ROM, `n` counted on `fifoValid`), and the product is shifted down by 15 (or 12 with boost, +18 dB) into the 16-bit FFT input; with `hann` low the coefficient is 32768, which reproduces the unwindowed input exactly. The window adds 2 clocks and delays `valid` with them, so the burst stays contiguous. Hann has 0.5 coherent gain, so tones read 6 dB (4 fine steps) lower than unwindowed. `ValToOutput` in `sim/tb_top.cpp` models it bit-exactly.
+- **Sim parameter overrides live in the Makefile**, in the per-unit `<unit>_GFLAGS` blocks: `TOP_SIM_PARAMS = -GreadDivCount=64 -GdecayDiv=2` for top, so the display settles to exactly each frame before it is checked, and `-GreadDivCount=8 -GdecayDiv=40` for ledDriver, whose TB models the decay. The TBs hard-code the same numbers, so keep them in sync.
 
 ## Adding a testbench
 
@@ -102,4 +104,4 @@ Add the unit name to `SIMS` in the Makefile, then a block of `<unit>_SRCS`, and 
 
 ## Hardware
 
-Pins, wiring and board differences are in `boards/AGENTS.md`. In short: the iCE40UP5K runs at 24 MHz with N=16. The Arty runs at 25 MHz with N=1024, and SW3 is `boost` (8x gain). An external Sallen-Key filter (around 3–4 kHz) in front of the MCP3201 is why the sample rate stays at 8 kSPS.
+Pins, wiring and board differences are in `boards/AGENTS.md`. In short: the iCE40UP5K runs at 24 MHz with N=16. The Arty runs at 25 MHz with N=1024, SW2 is `hann` (up applies the Hann window) and SW3 is `boost` (8x gain). An external Sallen-Key filter (around 3–4 kHz) in front of the MCP3201 is why the sample rate stays at 8 kSPS.

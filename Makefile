@@ -6,6 +6,8 @@ override BUILD := build
 ICE40 := $(BUILD)/ice40
 ARTY := $(BUILD)/arty
 LEDTEST := $(BUILD)/ledTest
+ADCTEST := $(BUILD)/adcTest
+ADCRAW := $(BUILD)/adcRaw
 FORMAL := $(BUILD)/formal
 CELLS := $(BUILD)/cells
 
@@ -22,7 +24,7 @@ TB_COMMON := sim/verilatorTB.h sim/verilatorTB.cpp
 
 WARN_FLAGS := -Wall -Wno-PROCASSINIT -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-UNUSEDSIGNAL -Wno-EOFNEWLINE
 LINT_FLAGS := $(WARN_FLAGS) -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
-TOP_SIM_PARAMS := -GreadDivCount=64 -GdecayDiv=2 -GpeakDiv=2 -GpeakHold=0
+TOP_SIM_PARAMS := -GreadDivCount=64 -GdecayDiv=2
 ARTY_GFLAGS := -GN=1024 -Gxilinx=1
 
 SIMS := SBM16 DSP48Mult SDFCell TopLevel adcSpi magToBin ledDriver top TopLevelArty topArty
@@ -53,13 +55,14 @@ magToBin_DATA := fftOutRE.hex fftOutIM.hex
 
 ledDriver_SRCS := rtl/display/ledDriver.sv
 ledDriver_WARN := -Wno-UNUSED
-ledDriver_GFLAGS := -GreadDivCount=8 -GdecayDiv=40 -GpeakDiv=300 -GpeakHold=3
+ledDriver_GFLAGS := -GreadDivCount=8 -GdecayDiv=40
 
 top_SRCS := $(TOP_SRCS) $(VENDOR_SIM)
 top_WARN := -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
 top_GFLAGS := $(TOP_SIM_PARAMS)
 top_DEFS := -DFFTN=16
 top_DATA := twiddleRE.hex twiddleIM.hex
+top_RUN := ./obj_dir_top/Vtop && ./obj_dir_top/Vtop +notrace +nohann
 
 TopLevelArty_TOP := TopLevel
 TopLevelArty_SRCS := $(FFT_SRCS) $(VENDOR_SIM)
@@ -75,7 +78,7 @@ topArty_WARN := -Wno-UNUSED -Wno-DECLFILENAME -Wno-CASEINCOMPLETE
 topArty_GFLAGS := $(TOP_SIM_PARAMS) $(ARTY_GFLAGS) -GinternalCount=195
 topArty_DEFS := -DFFTN=1024 -O2
 topArty_DATA := twiddleRE1024.hex twiddleIM1024.hex
-topArty_RUN := ./obj_dir_topArty/Vtop +notrace && ./obj_dir_topArty/Vtop +notrace +boost
+topArty_RUN := ./obj_dir_topArty/Vtop +notrace && ./obj_dir_topArty/Vtop +notrace +boost && ./obj_dir_topArty/Vtop +notrace +nohann
 
 define VSIM
 $(1)_TOP ?= $(1)
@@ -94,7 +97,7 @@ $(foreach unit,$(SIMS),$(eval $(call VSIM,$(unit))))
 sim_LEDDr: sim_ledDriver
 waves_LEDDr: waves_ledDriver
 
-$(BUILD) $(ICE40) $(ARTY) $(LEDTEST) $(FORMAL) $(CELLS):
+$(BUILD) $(ICE40) $(ARTY) $(LEDTEST) $(ADCTEST) $(ADCRAW) $(FORMAL) $(CELLS):
 	mkdir -p $@
 
 $(BUILD)/twiddle%.hex: rtl/fft/twiddle%.hex | $(BUILD)
@@ -242,6 +245,34 @@ $(LEDTEST)/ledTest.fasm: $(LEDTEST)/ledTest.json $(LEDTEST)/ledTest.xdc $(ARTY_C
 led_test: $(LEDTEST)/ledTest.bit
 	openFPGALoader -b arty_a7_100t $<
 
+.PHONY: adc_test adc_test_bitstream adc_raw adc_raw_bitstream
+adc_test_bitstream: $(ADCTEST)/top.bit
+adc_raw_bitstream: $(ADCRAW)/top.bit
+
+$(ADCTEST)/top.json: $(TOP_SRCS) $(BUILD)/twiddleRE1024.hex $(BUILD)/twiddleIM1024.hex | $(ADCTEST)
+	cd $(BUILD) && yosys -q -l $(ADCTEST:$(BUILD)/%=%)/synth.log -p "read_verilog -sv -defer -DARTY -DADC_TEST $(addprefix ../,$(TOP_SRCS)); hierarchy -top top $(ARTY_PARAMS); synth_xilinx -flatten -abc9 -nobram -arch xc7 -top top; write_json $(@:$(BUILD)/%=%)"
+
+$(ADCTEST)/top.fasm: $(ADCTEST)/top.json boards/arty_a7/arty.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc boards/arty_a7/arty.xdc --json $< --fasm $@ --freq 25
+
+adc_test: $(ADCTEST)/top.bit
+	openFPGALoader -b arty_a7_100t $<
+
+$(ADCRAW)/top.xdc: boards/arty_a7/arty.xdc | $(ADCRAW)
+	cp $< $@
+	echo "set_property PACKAGE_PIN D10 [get_ports {uartTx}]" >> $@
+	echo "set_property IOSTANDARD LVCMOS33 [get_ports {uartTx}]" >> $@
+
+$(ADCRAW)/top.json: $(TOP_SRCS) $(BUILD)/twiddleRE1024.hex $(BUILD)/twiddleIM1024.hex | $(ADCRAW)
+	cd $(BUILD) && yosys -q -l $(ADCRAW:$(BUILD)/%=%)/synth.log -p "read_verilog -sv -defer -DARTY -DADC_RAW $(addprefix ../,$(TOP_SRCS)); hierarchy -top top $(ARTY_PARAMS); synth_xilinx -flatten -abc9 -nobram -arch xc7 -top top; write_json $(@:$(BUILD)/%=%)"
+
+$(ADCRAW)/top.fasm: $(ADCRAW)/top.json $(ADCRAW)/top.xdc $(ARTY_CHIPDB)
+	nextpnr-xilinx --chipdb $(ARTY_CHIPDB) --xdc $(ADCRAW)/top.xdc --json $< --fasm $@ --freq 25
+
+adc_raw: $(ADCRAW)/top.bit
+	openFPGALoader -b arty_a7_100t $<
+	python3 scripts/adcRead.py
+
 .PHONY: clean help
 clean:
 	rm -rf $(BUILD)
@@ -271,5 +302,7 @@ help:
 	@echo "  make arty_bitstream        $(ARTY)/top.bit (N=1024)"
 	@echo "  make arty_program          openFPGALoader to SRAM"
 	@echo "  make led_test              build and flash boards/arty_a7/ledTest.sv"
+	@echo "  make adc_test              build and flash with an internal test tone in place of the ADC (-DADC_TEST)"
+	@echo "  make adc_raw               build and flash the raw SPI tap (-DADC_RAW, UART on D10), then run scripts/adcRead.py"
 	@echo
 	@echo "  make clean                 rm -rf $(BUILD)"

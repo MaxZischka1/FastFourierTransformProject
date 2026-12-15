@@ -21,16 +21,16 @@ When you change RTL behaviour, change the matching model in the same commit:
 | FFT arithmetic: `>>1` per stage, Q1.15 `[30:15]` slice, `-j` swap in the size-4 stage | `tb_TopLevel.cpp::generateRef`, `tb_top.cpp::ValToOutput`, `scripts/magGen.py::fft` (three copies) |
 | `SBM16`/`DSP48Mult` product and twiddle counter | `tb_SBM16.cpp`, `tb_DSP48Mult.cpp` scoreboards |
 | `magToBin` `|X|/16` with saturation at 2048 | `tb_magToBin.cpp::model`, `tb_top.cpp::OutputToBin` |
-| `ledDriver` banding, `fineLevelOf`, decay and peak | `tb_ledDriver.cpp::LDDynModel`, `tb_top.cpp::frameRows` and `energyToLevel` |
+| `ledDriver` banding, per-column loudest bin, floor and decay | `tb_ledDriver.cpp::LDDynModel`, `tb_top.cpp::frameRows` and `peakToLeds` |
 | MCP3201 framing, `internalCount` | `tb_adcSpi.cpp` bit vectors, `tb_top.cpp::buildStim` (`sclkPeriod` is 187 at FFTN=16, else 195) |
-| Input conditioning and `boost` in `rtl/top.sv` | `tb_top.cpp::ValToOutput` |
+| Input conditioning, Hann window and `boost` in `rtl/top.sv` | `tb_top.cpp::ValToOutput` |
 
 ## Constants shared with the Makefile
 
 These must match the `-G` overrides in the Makefile's per-unit blocks:
 
-- `tb_top.cpp`: `readDivCount = 64` (`TOP_SIM_PARAMS`). `decayDiv=2`, `peakDiv=2` and `peakHold=0` make the display settle to exactly each frame.
-- `tb_ledDriver.cpp`: `decayDiv = 40`, `peakDiv = 300`, `peakHold = 3`, and `frameCycles = 64`, which assumes `readDivCount=8`.
+- `tb_top.cpp`: `readDivCount = 64` (`TOP_SIM_PARAMS`). `decayDiv=2` makes the display settle to exactly each frame.
+- `tb_ledDriver.cpp`: `decayDiv = 40` and `frameCycles = 64`, which assumes `readDivCount=8`.
 - `-DFFTN=16` or `-DFFTN=1024` selects the stimulus and the twiddle file in `tb_top` and `tb_TopLevel`.
 
 ## Adding a TB

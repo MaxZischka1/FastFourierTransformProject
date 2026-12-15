@@ -10,7 +10,7 @@
 ## Arty A7-100T (`arty_a7/`)
 
 - Built with `-DARTY`. The 100 MHz oscillator is divided by 4 to 25 MHz (a fabric divider into a `BUFG`). `internalCount = 195` gives about 8.01 kSPS, and N=1024.
-- Switches: SW0 is `startTrans`, SW1 is `resetN` (down holds reset), SW3 is `boost` (8x gain into the FFT).
+- Switches: SW0 is `startTrans`, SW1 is `resetN` (down holds reset), SW2 is `hann` (up applies the Hann window), SW3 is `boost` (8x gain into the FFT).
 - ADC on Pmod JA: pin 1 `adcCs`, pin 3 `adcData`, pin 4 `adcSclk`. LED `rowOut` is on JB, `colOut` on JC.
 - `ledTest.sv` drives only the matrix (walking dot, all on, staircase). Use it to check the wiring before blaming the RTL: `make led_test`.
 - `openxc7_blink/` is a self-contained AND-gate smoke test for the openXC7 toolchain. Its README lists the tools and the `NEXTPNR_DIR`/`DB_DIR` exports that the main Makefile also needs.
